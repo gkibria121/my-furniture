@@ -551,8 +551,10 @@ export function getTexturesForSwatch(
       break;
     case "matte-metal":
     case "brushed-brass":
+    case "glass-clear":
+    case "glass-smoked":
       created = generateMetalTextures(
-        swatch.textureKind,
+        swatch.textureKind === "brushed-brass" ? "brushed-brass" : "matte-metal",
         swatch.baseHex,
         swatch.accentHex
       );
@@ -582,6 +584,8 @@ function getDefaultRepeat(kind: TextureKind): [number, number] {
       return [1, 1];
     case "matte-metal":
     case "brushed-brass":
+    case "glass-clear":
+    case "glass-smoked":
       return [2, 2];
   }
 }
@@ -620,6 +624,63 @@ export function createMaterialFromSwatch(
     clearcoat: swatch.clearcoat ?? 0,
     clearcoatRoughness: 0.35,
   });
+}
+
+export function createTemperedGlassMaterials(
+  kind: "clear-glass" | "smoked-glass"
+): {
+  paneMat: THREE.MeshPhysicalMaterial;
+  edgeMat: THREE.MeshPhysicalMaterial;
+} {
+  if (kind === "clear-glass") {
+    const paneMat = new THREE.MeshPhysicalMaterial({
+      color: new THREE.Color("#F1FAF8"),
+      roughness: 0.05,
+      metalness: 0.0,
+      transmission: 0.88,
+      ior: 1.52,
+      thickness: 0.028,
+      attenuationColor: new THREE.Color("#CBE6E0"),
+      attenuationDistance: 0.65,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.04,
+      envMapIntensity: 1.75,
+    });
+    const edgeMat = new THREE.MeshPhysicalMaterial({
+      color: new THREE.Color("#96C2B9"),
+      roughness: 0.08,
+      metalness: 0.05,
+      transparent: true,
+      opacity: 0.72,
+      clearcoat: 1.0,
+      envMapIntensity: 1.8,
+    });
+    return { paneMat, edgeMat };
+  }
+
+  const paneMat = new THREE.MeshPhysicalMaterial({
+    color: new THREE.Color("#7B624E"),
+    roughness: 0.06,
+    metalness: 0.02,
+    transmission: 0.76,
+    ior: 1.52,
+    thickness: 0.032,
+    attenuationColor: new THREE.Color("#4A3728"),
+    attenuationDistance: 0.32,
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.05,
+    envMapIntensity: 1.85,
+  });
+  const edgeMat = new THREE.MeshPhysicalMaterial({
+    color: new THREE.Color("#4B3A2C"),
+    roughness: 0.1,
+    metalness: 0.08,
+    transparent: true,
+    opacity: 0.82,
+    clearcoat: 1.0,
+    envMapIntensity: 1.7,
+  });
+  return { paneMat, edgeMat };
 }
 
 export function createBrassAccentMaterial(

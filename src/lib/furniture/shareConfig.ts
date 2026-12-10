@@ -4,6 +4,7 @@ import {
   METAL_HARDWARE_SWATCHES,
   SOFA_UPHOLSTERY_SWATCHES,
   getVariantSpec,
+  isGlassFinishId,
   type CameraPresetId,
   type ChairBackStyle,
   type ChaiseSide,
@@ -11,6 +12,7 @@ import {
   type FurnitureConfig,
   type FurnitureId,
   type FurnitureVariantId,
+  type GlassCenterDesign,
   type LedTone,
   type LightingPresetId,
   type MetalFinishId,
@@ -57,6 +59,11 @@ const VALID_CHAIR_BACKS: ChairBackStyle[] = [
 const VALID_TIMBER_PROFILES: TimberProfile[] = ["standard", "heavy", "massive"];
 const VALID_SOFA_BAYS: SofaBayCount[] = [3, 4, 5];
 const VALID_TABLE_SEATS: DiningSeatCount[] = [4, 6, 8];
+const VALID_GLASS_DESIGNS: GlassCenterDesign[] = [
+  "medallion-lattice",
+  "carved-floral",
+  "fluted-gallery",
+];
 
 export function clampBrightness(value: number): number {
   if (!Number.isFinite(value)) return DEFAULT_BRIGHTNESS;
@@ -138,6 +145,7 @@ function normalizeRawConfig(raw: {
   bulk?: string | null;
   cb?: string | null;
   cc?: string | null;
+  gd?: string | null;
   light?: string | null;
   b?: string | number | null;
   specs?: string | boolean | null;
@@ -221,6 +229,11 @@ function normalizeRawConfig(raw: {
       ? raw.cc
       : variantSpec.defaultChairCushionId;
 
+  const glassCenterDesign: GlassCenterDesign =
+    raw.gd && VALID_GLASS_DESIGNS.includes(raw.gd as GlassCenterDesign)
+      ? (raw.gd as GlassCenterDesign)
+      : variantSpec.defaultGlassCenterDesign;
+
   const lightingPreset: LightingPresetId =
     raw.light && VALID_LIGHTING.includes(raw.light as LightingPresetId)
       ? (raw.light as LightingPresetId)
@@ -283,6 +296,7 @@ function normalizeRawConfig(raw: {
       timberProfile,
       chairBackStyle,
       chairCushionId,
+      glassCenterDesign,
     },
     lightingPreset,
     brightness,
@@ -334,6 +348,12 @@ export function buildShareSearchParams(
   if (variant.supportsChairCustom) {
     params.set("cb", state.config.chairBackStyle);
     params.set("cc", state.config.chairCushionId);
+  }
+  if (
+    state.furnitureId === "dining-table" &&
+    isGlassFinishId(state.config.primaryFinishId)
+  ) {
+    params.set("gd", state.config.glassCenterDesign);
   }
 
   if (state.lightingPreset !== "daylight") {
@@ -394,6 +414,7 @@ export function parseShareSearchParams(
     bulk: params.get("bulk"),
     cb: params.get("cb"),
     cc: params.get("cc"),
+    gd: params.get("gd"),
     light: params.get("light"),
     b: params.get("b"),
     specs: params.get("specs"),
@@ -433,6 +454,10 @@ export function serializeShareConfigJson(
           chairBackStyle: state.config.chairBackStyle,
           chairCushion: state.config.chairCushionId,
         }
+      : {}),
+    ...(state.furnitureId === "dining-table" &&
+    isGlassFinishId(state.config.primaryFinishId)
+      ? { glassCenterDesign: state.config.glassCenterDesign }
       : {}),
     lighting: state.lightingPreset,
     brightness: round2(state.brightness),
@@ -562,6 +587,12 @@ export function parseSharedInput(
             ? parsed.chairCushion
             : typeof parsed.cc === "string"
               ? parsed.cc
+              : null,
+        gd:
+          typeof parsed.glassCenterDesign === "string"
+            ? parsed.glassCenterDesign
+            : typeof parsed.gd === "string"
+              ? parsed.gd
               : null,
         light:
           typeof parsed.lighting === "string"

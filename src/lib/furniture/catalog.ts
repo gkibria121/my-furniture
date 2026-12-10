@@ -27,6 +27,11 @@ export type ChairBackStyle = "medallion-slat" | "fluted-solid" | "upholstered-pa
 
 export type TimberProfile = "standard" | "heavy" | "massive";
 
+export type GlassCenterDesign =
+  | "medallion-lattice"
+  | "carved-floral"
+  | "fluted-gallery";
+
 export type LedTone = "warm-gold" | "soft-ivory" | "amber";
 
 export type SofaBayCount = 3 | 4 | 5;
@@ -43,6 +48,8 @@ export type TextureKind =
   | "wood-ash"
   | "wood-rosewood"
   | "travertine"
+  | "glass-clear"
+  | "glass-smoked"
   | "matte-metal"
   | "brushed-brass";
 
@@ -93,6 +100,7 @@ export interface FurnitureConfig {
   timberProfile: TimberProfile;
   chairBackStyle: ChairBackStyle;
   chairCushionId: string;
+  glassCenterDesign: GlassCenterDesign;
 }
 
 export interface FurnitureVariantSpec {
@@ -125,6 +133,7 @@ export interface FurnitureVariantSpec {
   defaultTimberProfile: TimberProfile;
   defaultChairBackStyle: ChairBackStyle;
   defaultChairCushionId: string;
+  defaultGlassCenterDesign: GlassCenterDesign;
   cameraPresets: CameraPreset[];
 }
 
@@ -382,6 +391,28 @@ export const TABLE_TOP_SWATCHES: MaterialSwatch[] = [
     clearcoat: 0.08,
     textureKind: "travertine",
   },
+  {
+    id: "clear-glass",
+    name: "Clear Tempered Glass",
+    swatchHex: "#CFE4E0",
+    baseHex: "#EAF6F4",
+    accentHex: "#86B5AC",
+    roughness: 0.05,
+    metalness: 0.0,
+    clearcoat: 1.0,
+    textureKind: "glass-clear",
+  },
+  {
+    id: "smoked-glass",
+    name: "Smoked Bronze Glass",
+    swatchHex: "#625244",
+    baseHex: "#5A4738",
+    accentHex: "#3C2E24",
+    roughness: 0.07,
+    metalness: 0.02,
+    clearcoat: 1.0,
+    textureKind: "glass-smoked",
+  },
 ];
 
 export const TABLE_BASE_SWATCHES: MaterialSwatch[] = [
@@ -463,6 +494,7 @@ export const FURNITURE_CATALOG: Record<FurnitureId, FurnitureSpec> = {
       timberProfile: "heavy",
       chairBackStyle: "medallion-slat",
       chairCushionId: "champagne-linen",
+      glassCenterDesign: "medallion-lattice",
     },
     variants: [
       {
@@ -496,6 +528,7 @@ export const FURNITURE_CATALOG: Record<FurnitureId, FurnitureSpec> = {
         defaultTimberProfile: "heavy",
         defaultChairBackStyle: "medallion-slat",
         defaultChairCushionId: "champagne-linen",
+        defaultGlassCenterDesign: "medallion-lattice",
         cameraPresets: [
           { id: "hero", label: "3/4 View", position: [-3.25, 2.2, 3.75], target: [0.05, 0.45, 0.25] },
           { id: "front", label: "Front", position: [0, 1.38, 4.75], target: [0, 0.48, 0.15] },
@@ -535,6 +568,7 @@ export const FURNITURE_CATALOG: Record<FurnitureId, FurnitureSpec> = {
         defaultTimberProfile: "heavy",
         defaultChairBackStyle: "medallion-slat",
         defaultChairCushionId: "warm-taupe-leather",
+        defaultGlassCenterDesign: "medallion-lattice",
         cameraPresets: [
           { id: "hero", label: "3/4 View", position: [-3.25, 2.1, 3.65], target: [0.02, 0.44, 0.22] },
           { id: "front", label: "Front", position: [0, 1.35, 4.65], target: [0, 0.46, 0.15] },
@@ -574,6 +608,7 @@ export const FURNITURE_CATALOG: Record<FurnitureId, FurnitureSpec> = {
         defaultTimberProfile: "heavy",
         defaultChairBackStyle: "medallion-slat",
         defaultChairCushionId: "champagne-linen",
+        defaultGlassCenterDesign: "medallion-lattice",
         cameraPresets: [
           { id: "hero", label: "3/4 View", position: [-3.7, 2.45, 4.25], target: [0, 0.44, 0.25] },
           { id: "front", label: "Front", position: [0, 1.55, 5.15], target: [0, 0.46, 0.2] },
@@ -613,6 +648,7 @@ export const FURNITURE_CATALOG: Record<FurnitureId, FurnitureSpec> = {
         defaultTimberProfile: "standard",
         defaultChairBackStyle: "medallion-slat",
         defaultChairCushionId: "oatmeal-boucle",
+        defaultGlassCenterDesign: "medallion-lattice",
         cameraPresets: [
           { id: "hero", label: "3/4 View", position: [2.55, 1.38, 2.75], target: [0, 0.42, 0] },
           { id: "front", label: "Front", position: [0, 0.92, 3.35], target: [0, 0.42, 0] },
@@ -645,6 +681,7 @@ export const FURNITURE_CATALOG: Record<FurnitureId, FurnitureSpec> = {
       timberProfile: "heavy",
       chairBackStyle: "medallion-slat",
       chairCushionId: "champagne-linen",
+      glassCenterDesign: "medallion-lattice",
     },
     variants: [
       {
@@ -678,6 +715,7 @@ export const FURNITURE_CATALOG: Record<FurnitureId, FurnitureSpec> = {
         defaultTimberProfile: "heavy",
         defaultChairBackStyle: "medallion-slat",
         defaultChairCushionId: "champagne-linen",
+        defaultGlassCenterDesign: "medallion-lattice",
         cameraPresets: [
           { id: "hero", label: "3/4 View", position: [3.35, 1.98, 3.35], target: [0, 0.48, 0] },
           { id: "front", label: "Front", position: [0, 1.3, 4.25], target: [0, 0.48, 0] },
@@ -717,6 +755,7 @@ export const FURNITURE_CATALOG: Record<FurnitureId, FurnitureSpec> = {
         defaultTimberProfile: "massive",
         defaultChairBackStyle: "upholstered-pad",
         defaultChairCushionId: "warm-taupe-leather",
+        defaultGlassCenterDesign: "carved-floral",
         cameraPresets: [
           { id: "hero", label: "3/4 View", position: [3.55, 2.05, 3.55], target: [0, 0.48, 0] },
           { id: "front", label: "Front", position: [0, 1.32, 4.55], target: [0, 0.48, 0] },
@@ -756,6 +795,7 @@ export const FURNITURE_CATALOG: Record<FurnitureId, FurnitureSpec> = {
         defaultTimberProfile: "standard",
         defaultChairBackStyle: "medallion-slat",
         defaultChairCushionId: "champagne-linen",
+        defaultGlassCenterDesign: "fluted-gallery",
         cameraPresets: [
           { id: "hero", label: "3/4 View", position: [2.65, 1.58, 2.6], target: [0, 0.42, 0] },
           { id: "front", label: "Front", position: [0, 1.12, 3.45], target: [0, 0.42, 0] },
@@ -785,6 +825,10 @@ export function getMetalSwatchById(id: MetalFinishId): MetalSwatch {
     METAL_HARDWARE_SWATCHES.find((m) => m.id === id) ??
     METAL_HARDWARE_SWATCHES[0]
   );
+}
+
+export function isGlassFinishId(id: string): boolean {
+  return id === "clear-glass" || id === "smoked-glass";
 }
 
 export function getVariantSpec(

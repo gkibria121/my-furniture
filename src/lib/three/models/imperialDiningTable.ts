@@ -5,10 +5,12 @@ import {
   SOFA_UPHOLSTERY_SWATCHES,
   getResolvedDimensionsCm,
   getSwatchById,
+  isGlassFinishId,
   type ChairBackStyle,
   type FurnitureConfig,
   type TimberProfile,
 } from "@/lib/furniture/catalog";
+import { buildGlassTabletopAssembly } from "@/lib/three/models/glassTabletop";
 import {
   createBrassAccentMaterial,
   createMaterialFromSwatch,
@@ -818,61 +820,84 @@ export function buildImperialDiningTable(config: FurnitureConfig): THREE.Group {
   const metalMat = createBrassAccentMaterial(config.metalFinishId);
   const ledMat = createWarmLedMaterial(config.ledAccentOn, config.ledTone);
   const { lightHex: ledLightHex } = getLedToneColors(config.ledTone);
-
-  // ------------------------------------------------------------------
-  // 1. Thick Double-Stepped Solid-Timber Slab Tabletop
-  // ------------------------------------------------------------------
-  const upperSlab = new THREE.Mesh(
-    new RoundedBoxGeometry(tableW, metrics.slabUpperH, tableD, 5, 0.015),
-    topMat
-  );
-  upperSlab.position.set(0, tableTopY - metrics.slabUpperH * 0.5, 0);
-  upperSlab.castShadow = true;
-  upperSlab.receiveShadow = true;
-  root.add(upperSlab);
-
-  const lowerMoldingSlab = new THREE.Mesh(
-    new RoundedBoxGeometry(
-      tableW - 0.044,
-      metrics.slabLowerH,
-      tableD - 0.044,
-      4,
-      0.008
-    ),
-    darkBaseMat
-  );
-  lowerMoldingSlab.position.set(
-    0,
-    tableTopY - metrics.slabUpperH - metrics.slabLowerH * 0.5 + 0.002,
-    0
-  );
-  lowerMoldingSlab.castShadow = true;
-  lowerMoldingSlab.receiveShadow = true;
-  root.add(lowerMoldingSlab);
-
-  const surfaceGoldInlay = createPerimeterInlayLoop(
-    tableW - 0.22,
-    tableD - 0.22,
-    0.045,
-    tableTopY + 0.001,
-    0.008,
-    metalMat
-  );
-  root.add(surfaceGoldInlay);
-
-  const edgeGoldBead = createPerimeterInlayLoop(
-    tableW - 0.032,
-    tableD - 0.032,
-    0.028,
-    tableTopY - metrics.slabUpperH,
-    0.0055,
-    metalMat
-  );
-  root.add(edgeGoldBead);
+  const isGlassTop = isGlassFinishId(config.primaryFinishId);
 
   const legTopY = tableTopY - metrics.slabUpperH - metrics.slabLowerH + 0.004;
   const apronY = legTopY - metrics.apronH * 0.5;
   const apronBottomY = legTopY - metrics.apronH;
+
+  // ------------------------------------------------------------------
+  // 1. Tabletop: Either Tempered Glass + Sculpted Under-Glass Center Design
+  //    OR Thick Double-Stepped Solid-Timber / Stone Slab Top
+  // ------------------------------------------------------------------
+  if (isGlassTop) {
+    const glassAssembly = buildGlassTabletopAssembly({
+      tableW,
+      tableD,
+      tableTopY,
+      frameBottomY: legTopY,
+      glassKind:
+        config.primaryFinishId === "smoked-glass"
+          ? "smoked-glass"
+          : "clear-glass",
+      centerDesign: config.glassCenterDesign,
+      woodMat: baseMat,
+      darkWoodMat: darkBaseMat,
+      metalMat,
+      ledMat,
+      ledOn: config.ledAccentOn,
+      ledLightHex,
+    });
+    root.add(glassAssembly);
+  } else {
+    const upperSlab = new THREE.Mesh(
+      new RoundedBoxGeometry(tableW, metrics.slabUpperH, tableD, 5, 0.015),
+      topMat
+    );
+    upperSlab.position.set(0, tableTopY - metrics.slabUpperH * 0.5, 0);
+    upperSlab.castShadow = true;
+    upperSlab.receiveShadow = true;
+    root.add(upperSlab);
+
+    const lowerMoldingSlab = new THREE.Mesh(
+      new RoundedBoxGeometry(
+        tableW - 0.044,
+        metrics.slabLowerH,
+        tableD - 0.044,
+        4,
+        0.008
+      ),
+      darkBaseMat
+    );
+    lowerMoldingSlab.position.set(
+      0,
+      tableTopY - metrics.slabUpperH - metrics.slabLowerH * 0.5 + 0.002,
+      0
+    );
+    lowerMoldingSlab.castShadow = true;
+    lowerMoldingSlab.receiveShadow = true;
+    root.add(lowerMoldingSlab);
+
+    const surfaceGoldInlay = createPerimeterInlayLoop(
+      tableW - 0.22,
+      tableD - 0.22,
+      0.045,
+      tableTopY + 0.001,
+      0.008,
+      metalMat
+    );
+    root.add(surfaceGoldInlay);
+
+    const edgeGoldBead = createPerimeterInlayLoop(
+      tableW - 0.032,
+      tableD - 0.032,
+      0.028,
+      tableTopY - metrics.slabUpperH,
+      0.0055,
+      metalMat
+    );
+    root.add(edgeGoldBead);
+  }
 
   // ------------------------------------------------------------------
   // 2. ARCHITECTURAL UNDERSTRUCTURE (4 CORNER PILLARS vs SOVEREIGN TWIN PIERS)
@@ -1055,14 +1080,16 @@ export function buildImperialDiningTable(config: FurnitureConfig): THREE.Group {
       root.add(bMed);
     }
 
-    // Recessed structural sub-apron under slab top + under-table warm LED ring
-    const subApron = new THREE.Mesh(
-      new RoundedBoxGeometry(tableW - 0.34, metrics.apronH * 0.62, tableD - 0.34, 4, 0.01),
-      darkBaseMat
-    );
-    subApron.position.set(0, legTopY - metrics.apronH * 0.31, 0);
-    subApron.castShadow = true;
-    root.add(subApron);
+    // Recessed structural sub-apron under solid top (omitted when glass so center stays open!)
+    if (!isGlassTop) {
+      const subApron = new THREE.Mesh(
+        new RoundedBoxGeometry(tableW - 0.34, metrics.apronH * 0.62, tableD - 0.34, 4, 0.01),
+        darkBaseMat
+      );
+      subApron.position.set(0, legTopY - metrics.apronH * 0.31, 0);
+      subApron.castShadow = true;
+      root.add(subApron);
+    }
 
     const ledLoop = createPerimeterInlayLoop(
       tableW - 0.32,
@@ -1145,7 +1172,13 @@ export function buildImperialDiningTable(config: FurnitureConfig): THREE.Group {
       root.add(chair);
     }
 
-    root.add(buildOrientalTeaCenterpiece(tableTopY, darkBaseMat, metalMat));
+    const teaSet = buildOrientalTeaCenterpiece(tableTopY, darkBaseMat, metalMat);
+    if (isGlassTop) {
+      // Shift tea tray slightly toward one end so the under-glass carved center medallion stays unobstructed!
+      teaSet.position.set(tableW * 0.26, 0, 0);
+      teaSet.scale.setScalar(0.86);
+    }
+    root.add(teaSet);
   }
 
   const contactShadow = new THREE.Mesh(

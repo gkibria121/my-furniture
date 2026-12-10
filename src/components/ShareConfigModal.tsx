@@ -18,6 +18,7 @@ import {
   getMetalSwatchById,
   getSwatchById,
   getVariantSpec,
+  isGlassFinishId,
 } from "@/lib/furniture/catalog";
 import {
   buildShareUrl,
@@ -320,6 +321,14 @@ export function ShareConfigModal({
                   {studioState.config.chairBackStyle.replace("-", " ")}
                 </span>
               )}
+              {studioState.furnitureId === "dining-table" &&
+                isGlassFinishId(studioState.config.primaryFinishId) && (
+                  <span
+                    className={`inline-flex items-center rounded-full border px-2.5 py-1 text-[11px] font-medium capitalize ${boxClass}`}
+                  >
+                    Center: {studioState.config.glassCenterDesign.replace("-", " ")}
+                  </span>
+                )}
               {variant.supportsLed && (
                 <span
                   className={`inline-flex items-center rounded-full border px-2.5 py-1 text-[11px] font-medium ${boxClass}`}

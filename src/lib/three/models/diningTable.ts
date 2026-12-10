@@ -4,7 +4,9 @@ import type { FurnitureConfig } from "@/lib/furniture/catalog";
 import {
   FURNITURE_CATALOG,
   getSwatchById,
+  isGlassFinishId,
 } from "@/lib/furniture/catalog";
+import { buildGlassTabletopAssembly } from "@/lib/three/models/glassTabletop";
 import {
   createBrassAccentMaterial,
   createMaterialFromSwatch,
@@ -451,20 +453,45 @@ export function buildDiningTableModel(config: FurnitureConfig): THREE.Group {
     repeat: [1.4, 1.4],
   });
   const brassMat = createBrassAccentMaterial(config.metalFinishId);
+  const isGlassTop = isGlassFinishId(config.primaryFinishId);
 
   // ------------------------------------------------------------
-  // 1. Swiss-Chamfered Sculpted Tabletop
+  // 1. Tabletop: Tempered Glass + Center Design OR Swiss-Chamfered Solid Top
   // ------------------------------------------------------------
-  const tabletopGeo = createSwissChamferTabletopGeometry(
-    tableWidth,
-    tableDepth,
-    0.095,
-    tableTopY
-  );
-  const tabletop = new THREE.Mesh(tabletopGeo, topMat);
-  tabletop.castShadow = true;
-  tabletop.receiveShadow = true;
-  root.add(tabletop);
+  if (isGlassTop) {
+    const darkBaseMat = createMaterialFromSwatch(baseSwatch, {
+      withPlanks: false,
+      repeat: [1.2, 1.2],
+    });
+    darkBaseMat.color.multiplyScalar(0.75);
+    root.add(
+      buildGlassTabletopAssembly({
+        tableW: tableWidth,
+        tableD: tableDepth,
+        tableTopY,
+        frameBottomY: tableTopY - 0.06,
+        glassKind:
+          config.primaryFinishId === "smoked-glass"
+            ? "smoked-glass"
+            : "clear-glass",
+        centerDesign: config.glassCenterDesign,
+        woodMat: baseMat,
+        darkWoodMat: darkBaseMat,
+        metalMat: brassMat,
+      })
+    );
+  } else {
+    const tabletopGeo = createSwissChamferTabletopGeometry(
+      tableWidth,
+      tableDepth,
+      0.095,
+      tableTopY
+    );
+    const tabletop = new THREE.Mesh(tabletopGeo, topMat);
+    tabletop.castShadow = true;
+    tabletop.receiveShadow = true;
+    root.add(tabletop);
+  }
 
   // ------------------------------------------------------------
   // 2. Recessed Under-Table Joinery Apron Frame
@@ -591,6 +618,9 @@ export function buildDiningTableModel(config: FurnitureConfig): THREE.Group {
     }
 
     const centerpiece = buildTableCenterpiece(tableTopY);
+    if (isGlassTop) {
+      centerpiece.position.set(0.55, 0, 0);
+    }
     root.add(centerpiece);
   }
 
