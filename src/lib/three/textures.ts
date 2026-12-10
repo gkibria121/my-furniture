@@ -15,6 +15,7 @@ interface TextureSet {
 const textureCache = new Map<string, TextureSet>();
 let cachedShadowTexture: THREE.CanvasTexture | null = null;
 let cachedRugTextures: TextureSet | null = null;
+let cachedGlassSheenTexture: THREE.CanvasTexture | null = null;
 
 function createSeededRandom(seed: number) {
   let state = seed >>> 0;
@@ -626,61 +627,116 @@ export function createMaterialFromSwatch(
   });
 }
 
+export function getGlassSheenTexture(): THREE.CanvasTexture {
+  if (cachedGlassSheenTexture) return cachedGlassSheenTexture;
+  const w = 512;
+  const h = 256;
+  const canvas = document.createElement("canvas");
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext("2d")!;
+
+  ctx.clearRect(0, 0, w, h);
+
+  // Crisp, narrow diagonal glass reflection glints (fully transparent everywhere else so glass never looks foggy!)
+  const grad = ctx.createLinearGradient(0, 0, w, h);
+  grad.addColorStop(0.0, "rgba(255,255,255,0.0)");
+  grad.addColorStop(0.22, "rgba(255,255,255,0.0)");
+  grad.addColorStop(0.26, "rgba(255,255,255,0.22)");
+  grad.addColorStop(0.3, "rgba(255,255,255,0.0)");
+  grad.addColorStop(0.66, "rgba(255,255,255,0.0)");
+  grad.addColorStop(0.69, "rgba(255,255,255,0.14)");
+  grad.addColorStop(0.72, "rgba(255,255,255,0.0)");
+  grad.addColorStop(1.0, "rgba(255,255,255,0.0)");
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, w, h);
+
+  // Thin crisp polished bevel-cut perimeter glint line
+  ctx.strokeStyle = "rgba(255,255,255,0.45)";
+  ctx.lineWidth = 2.5;
+  ctx.strokeRect(12, 9, w - 24, h - 18);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
+  tex.needsUpdate = true;
+  cachedGlassSheenTexture = tex;
+  return tex;
+}
+
 export function createTemperedGlassMaterials(
   kind: "clear-glass" | "smoked-glass"
 ): {
   paneMat: THREE.MeshPhysicalMaterial;
   edgeMat: THREE.MeshPhysicalMaterial;
+  sheenMat: THREE.MeshBasicMaterial;
 } {
+  const sheenTex = getGlassSheenTexture();
+
   if (kind === "clear-glass") {
+    // Crystal-clear transparent tempered glass (no milky haze) with crisp specular reflections
     const paneMat = new THREE.MeshPhysicalMaterial({
-      color: new THREE.Color("#F1FAF8"),
-      roughness: 0.05,
-      metalness: 0.0,
-      transmission: 0.88,
-      ior: 1.52,
-      thickness: 0.028,
-      attenuationColor: new THREE.Color("#CBE6E0"),
-      attenuationDistance: 0.65,
+      color: new THREE.Color("#EBF8F5"),
+      roughness: 0.02,
+      metalness: 0.04,
+      transparent: true,
+      opacity: 0.14,
+      depthWrite: false,
       clearcoat: 1.0,
-      clearcoatRoughness: 0.04,
-      envMapIntensity: 1.75,
+      clearcoatRoughness: 0.02,
+      reflectivity: 1.0,
+      ior: 1.52,
+      envMapIntensity: 2.8,
     });
     const edgeMat = new THREE.MeshPhysicalMaterial({
-      color: new THREE.Color("#96C2B9"),
-      roughness: 0.08,
-      metalness: 0.05,
+      color: new THREE.Color("#529B8E"),
+      roughness: 0.05,
+      metalness: 0.1,
       transparent: true,
-      opacity: 0.72,
+      opacity: 0.78,
       clearcoat: 1.0,
-      envMapIntensity: 1.8,
+      clearcoatRoughness: 0.04,
+      envMapIntensity: 2.4,
     });
-    return { paneMat, edgeMat };
+    const sheenMat = new THREE.MeshBasicMaterial({
+      map: sheenTex,
+      transparent: true,
+      opacity: 0.55,
+      depthWrite: false,
+    });
+    return { paneMat, edgeMat, sheenMat };
   }
 
+  // Rich dark smoked charcoal-bronze tempered glass
   const paneMat = new THREE.MeshPhysicalMaterial({
-    color: new THREE.Color("#7B624E"),
-    roughness: 0.06,
-    metalness: 0.02,
-    transmission: 0.76,
-    ior: 1.52,
-    thickness: 0.032,
-    attenuationColor: new THREE.Color("#4A3728"),
-    attenuationDistance: 0.32,
+    color: new THREE.Color("#1A1410"),
+    roughness: 0.07,
+    metalness: 0.1,
+    transparent: true,
+    opacity: 0.64,
+    depthWrite: false,
     clearcoat: 1.0,
     clearcoatRoughness: 0.05,
-    envMapIntensity: 1.85,
+    reflectivity: 1.0,
+    ior: 1.52,
+    envMapIntensity: 2.1,
   });
   const edgeMat = new THREE.MeshPhysicalMaterial({
-    color: new THREE.Color("#4B3A2C"),
-    roughness: 0.1,
-    metalness: 0.08,
+    color: new THREE.Color("#120D0A"),
+    roughness: 0.08,
+    metalness: 0.14,
     transparent: true,
-    opacity: 0.82,
+    opacity: 0.94,
     clearcoat: 1.0,
-    envMapIntensity: 1.7,
+    envMapIntensity: 2.0,
   });
-  return { paneMat, edgeMat };
+  const sheenMat = new THREE.MeshBasicMaterial({
+    map: sheenTex,
+    transparent: true,
+    opacity: 0.34,
+    depthWrite: false,
+  });
+  return { paneMat, edgeMat, sheenMat };
 }
 
 export function createBrassAccentMaterial(

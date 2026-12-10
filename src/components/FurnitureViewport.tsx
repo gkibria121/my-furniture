@@ -130,6 +130,8 @@ export interface FurnitureViewportProps {
   brightness: number;
   autoRotate: boolean;
   showDimensions: boolean;
+  desktopSidebarOpen?: boolean;
+  mobileSheetOpen?: boolean;
   onCameraPoseChange?: (pose: CameraPose) => void;
 }
 
@@ -162,6 +164,17 @@ interface SceneHandles {
     progress: number;
     duration: number;
   };
+  viewportSize: { w: number; h: number };
+  viewOffset: { curX: number; curY: number; targetX: number; targetY: number };
+}
+
+function computeResponsiveFov(width: number, height: number): number {
+  const aspect = width / Math.max(1, height);
+  if (aspect < 1.15) {
+    const scale = Math.max(0.64, aspect / 1.15);
+    return Math.min(56, 36 / scale);
+  }
+  return 36;
 }
 
 function readCameraPose(handles: SceneHandles): CameraPose {
@@ -193,12 +206,15 @@ export function FurnitureViewport({
   brightness,
   autoRotate,
   showDimensions,
+  desktopSidebarOpen = true,
+  mobileSheetOpen = false,
   onCameraPoseChange,
 }: FurnitureViewportProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const handlesRef = useRef<SceneHandles | null>(null);
   const lastModelKeyRef = useRef<string | null>(null);
   const didMountPresetRef = useRef(false);
+  const panelStateRef = useRef({ desktopSidebarOpen, mobileSheetOpen });
   const onCameraPoseChangeRef = useRef(onCameraPoseChange);
   const initialStartupRef = useRef({
     furnitureId,
@@ -290,7 +306,12 @@ export function FurnitureViewport({
     const startFlipX =
       startVariant.supportsChaiseSide && startup.chaiseSide === "right" ? -1 : 1;
 
-    const camera = new THREE.PerspectiveCamera(36, width / height, 0.1, 55);
+    const camera = new THREE.PerspectiveCamera(
+      computeResponsiveFov(width, height),
+      width / height,
+      0.1,
+      55
+    );
     const controls = new OrbitControls(camera, renderer.domElement);
 
     if (startup.initialCameraPose) {
@@ -436,8 +457,33 @@ export function FurnitureViewport({
         progress: 1,
         duration: 0.36,
       },
+      viewportSize: { w: width, h: height },
+      viewOffset: {
+        curX: panelStateRef.current.desktopSidebarOpen && width >= 1024 ? 174 : 0,
+        curY:
+          panelStateRef.current.mobileSheetOpen && width < 1024
+            ? Math.round(height * 0.21)
+            : 0,
+        targetX:
+          panelStateRef.current.desktopSidebarOpen && width >= 1024 ? 174 : 0,
+        targetY:
+          panelStateRef.current.mobileSheetOpen && width < 1024
+            ? Math.round(height * 0.21)
+            : 0,
+      },
     };
     handlesRef.current = handles;
+
+    if (handles.viewOffset.curX !== 0 || handles.viewOffset.curY !== 0) {
+      camera.setViewOffset(
+        width,
+        height,
+        handles.viewOffset.curX,
+        handles.viewOffset.curY,
+        width,
+        height
+      );
+    }
 
     const onControlStart = () => {
       handles.camAnim.active = false;
@@ -454,7 +500,31 @@ export function FurnitureViewport({
       for (const entry of entries) {
         const w = Math.max(1, Math.floor(entry.contentRect.width));
         const h = Math.max(1, Math.floor(entry.contentRect.height));
+        handles.viewportSize.w = w;
+        handles.viewportSize.h = h;
+        handles.viewOffset.targetX =
+          panelStateRef.current.desktopSidebarOpen && w >= 1024 ? 174 : 0;
+        handles.viewOffset.targetY =
+          panelStateRef.current.mobileSheetOpen && w < 1024
+            ? Math.round(h * 0.21)
+            : 0;
+        camera.fov = computeResponsiveFov(w, h);
         camera.aspect = w / h;
+        if (
+          Math.abs(handles.viewOffset.curX) > 0.5 ||
+          Math.abs(handles.viewOffset.curY) > 0.5
+        ) {
+          camera.setViewOffset(
+            w,
+            h,
+            handles.viewOffset.curX,
+            handles.viewOffset.curY,
+            w,
+            h
+          );
+        } else {
+          camera.clearViewOffset();
+        }
         camera.updateProjectionMatrix();
         renderer.setSize(w, h, false);
       }
@@ -503,6 +573,25 @@ export function FurnitureViewport({
           modelSlot.scale.setScalar(1);
           modelSlot.position.y = 0;
           handles.revealAnim.active = false;
+        }
+      }
+
+      // Smoothly glide camera optical center away from open floating glass sidebar/drawer
+      const vo = handles.viewOffset;
+      if (
+        Math.abs(vo.curX - vo.targetX) > 0.25 ||
+        Math.abs(vo.curY - vo.targetY) > 0.25
+      ) {
+        const alpha = 1 - Math.exp(-dt * 9.5);
+        vo.curX += (vo.targetX - vo.curX) * alpha;
+        vo.curY += (vo.targetY - vo.curY) * alpha;
+        const { w, h } = handles.viewportSize;
+        if (Math.abs(vo.curX) < 0.35 && Math.abs(vo.curY) < 0.35) {
+          vo.curX = 0;
+          vo.curY = 0;
+          camera.clearViewOffset();
+        } else {
+          camera.setViewOffset(w, h, vo.curX, vo.curY, w, h);
         }
       }
 
@@ -685,6 +774,17 @@ export function FurnitureViewport({
     handles.controls.autoRotate = autoRotate;
   }, [autoRotate]);
 
+  // 8. Smoothly update optical framing offset whenever floating sidebar/drawer toggles
+  useEffect(() => {
+    panelStateRef.current = { desktopSidebarOpen, mobileSheetOpen };
+    const handles = handlesRef.current;
+    if (!handles) return;
+    const { w, h } = handles.viewportSize;
+    handles.viewOffset.targetX = desktopSidebarOpen && w >= 1024 ? 174 : 0;
+    handles.viewOffset.targetY =
+      mobileSheetOpen && w < 1024 ? Math.round(h * 0.21) : 0;
+  }, [desktopSidebarOpen, mobileSheetOpen]);
+
   if (webglError) {
     return (
       <div className="flex h-full w-full items-center justify-center bg-[#F3EFE8] p-6 text-center text-stone-700">
@@ -699,7 +799,7 @@ export function FurnitureViewport({
   return (
     <div
       ref={containerRef}
-      className="h-full w-full cursor-grab active:cursor-grabbing select-none"
+      className="h-full w-full cursor-grab touch-none active:cursor-grabbing select-none"
       aria-label={`Interactive 3D view of ${variantSpec.name}`}
     />
   );

@@ -30,23 +30,25 @@ function buildGlassEdgeBezel(
   edgeMat: THREE.Material
 ): THREE.Group {
   const g = new THREE.Group();
-  const rimThick = 0.01;
-  // Front & back edges
+  const rimThick = 0.015;
+  // Front & back polished thick glass edges
   for (const zSign of [-1, 1]) {
     const bar = new THREE.Mesh(
-      new THREE.BoxGeometry(w - 0.012, glassH - 0.002, rimThick),
+      new THREE.BoxGeometry(w, glassH, rimThick),
       edgeMat
     );
     bar.position.set(0, centerY, zSign * (d * 0.5 - rimThick * 0.5));
+    bar.renderOrder = 5;
     g.add(bar);
   }
-  // Left & right edges
+  // Left & right polished thick glass edges
   for (const xSign of [-1, 1]) {
     const bar = new THREE.Mesh(
-      new THREE.BoxGeometry(rimThick, glassH - 0.002, d - 0.024),
+      new THREE.BoxGeometry(rimThick, glassH, d - rimThick * 2),
       edgeMat
     );
     bar.position.set(xSign * (w * 0.5 - rimThick * 0.5), centerY, 0);
+    bar.renderOrder = 5;
     g.add(bar);
   }
   return g;
@@ -561,21 +563,32 @@ export function buildGlassTabletopAssembly(
   }
 
   // ------------------------------------------------------------------
-  // 3. Thick Beveled Tempered Glass Slab (1.5 cm thick, crystal-clear transmission)
+  // 3. Thick Beveled Tempered Glass Slab (1.6 cm thick, glossy studio reflection + polished edge)
   // ------------------------------------------------------------------
-  const { paneMat, edgeMat } = createTemperedGlassMaterials(glassKind);
+  const { paneMat, edgeMat, sheenMat } = createTemperedGlassMaterials(glassKind);
   const glassCenterY = tableTopY - glassH * 0.5;
 
   const glassPane = new THREE.Mesh(
-    new RoundedBoxGeometry(tableW, glassH, tableD, 4, 0.006),
+    new RoundedBoxGeometry(tableW - 0.004, glassH, tableD - 0.004, 4, 0.005),
     paneMat
   );
   glassPane.position.set(0, glassCenterY, 0);
-  glassPane.castShadow = false; // Allow light to illuminate the carved under-glass centerpiece!
+  glassPane.castShadow = false; // Let studio light pour onto the carved centerpiece below!
   glassPane.receiveShadow = true;
+  glassPane.renderOrder = 4;
   group.add(glassPane);
 
-  // Gleaming beveled perimeter glass edge highlight so thickness reads crisply from every angle
+  // Diagonal studio softbox sheen + bevel-cut reflection line on top surface of glass
+  const sheenPlane = new THREE.Mesh(
+    new THREE.PlaneGeometry(tableW - 0.02, tableD - 0.02),
+    sheenMat
+  );
+  sheenPlane.rotation.x = -Math.PI / 2;
+  sheenPlane.position.set(0, tableTopY + 0.0008, 0);
+  sheenPlane.renderOrder = 6;
+  group.add(sheenPlane);
+
+  // Gleaming thick emerald-aqua / bronze polished glass perimeter edges
   group.add(buildGlassEdgeBezel(tableW, tableD, glassH, glassCenterY, edgeMat));
 
   return group;
