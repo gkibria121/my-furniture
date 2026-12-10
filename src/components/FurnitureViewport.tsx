@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
@@ -10,7 +10,8 @@ import type {
   FurnitureId,
   LightingPresetId,
 } from "@/lib/furniture/catalog";
-import { FURNITURE_CATALOG } from "@/lib/furniture/catalog";
+import { getVariantSpec } from "@/lib/furniture/catalog";
+import type { CameraPose } from "@/lib/furniture/shareConfig";
 import { buildFurnitureModel } from "@/lib/three/models";
 import { buildDimensionsOverlay } from "@/lib/three/dimensions";
 import { disposeObject3D } from "@/lib/three/dispose";
@@ -41,72 +42,82 @@ const LIGHTING_PALETTES: Record<LightingPresetId, LightingPalette> = {
     background: "#F3EFE8",
     floor: "#EEE9E0",
     ring: "#B9AEA0",
-    ringOpacity: 0.42,
+    ringOpacity: 0.38,
     shadowOpacity: 0.24,
     exposure: 1.06,
-    envIntensity: 0.65,
+    envIntensity: 0.68,
     hemiSky: "#FFFDF8",
     hemiGround: "#D6CBB9",
-    hemiIntensity: 0.85,
+    hemiIntensity: 0.86,
     keyColor: "#FFF6E8",
-    keyIntensity: 2.05,
-    keyPosition: [3.8, 5.4, 3.6],
+    keyIntensity: 2.1,
+    keyPosition: [4.4, 6.2, 4.2],
     rimColor: "#E4EEFF",
-    rimIntensity: 0.85,
-    rimPosition: [-3.6, 2.8, -3.4],
+    rimIntensity: 0.9,
+    rimPosition: [-4.2, 3.2, -3.8],
     fillColor: "#F6EFE6",
-    fillIntensity: 0.55,
+    fillIntensity: 0.58,
   },
   golden: {
     background: "#EDE2D3",
     floor: "#E6D8C5",
     ring: "#B39B7E",
-    ringOpacity: 0.45,
+    ringOpacity: 0.42,
     shadowOpacity: 0.3,
-    exposure: 1.02,
-    envIntensity: 0.55,
+    exposure: 1.03,
+    envIntensity: 0.56,
     hemiSky: "#FFE8C8",
     hemiGround: "#B39272",
     hemiIntensity: 0.72,
     keyColor: "#FFCC8C",
     keyIntensity: 2.55,
-    keyPosition: [5.2, 3.3, 2.9],
+    keyPosition: [5.6, 3.8, 3.2],
     rimColor: "#C8D5F0",
-    rimIntensity: 0.75,
-    rimPosition: [-4.0, 2.4, -3.2],
+    rimIntensity: 0.78,
+    rimPosition: [-4.4, 2.8, -3.6],
     fillColor: "#F7D9B4",
-    fillIntensity: 0.42,
+    fillIntensity: 0.44,
   },
   evening: {
     background: "#16181D",
     floor: "#1B1E24",
     ring: "#636873",
-    ringOpacity: 0.34,
-    shadowOpacity: 0.46,
-    exposure: 1.05,
-    envIntensity: 0.38,
+    ringOpacity: 0.32,
+    shadowOpacity: 0.48,
+    exposure: 1.06,
+    envIntensity: 0.36,
     hemiSky: "#8DA4C7",
     hemiGround: "#211E1A",
-    hemiIntensity: 0.55,
+    hemiIntensity: 0.5,
     keyColor: "#FFECDA",
-    keyIntensity: 2.35,
-    keyPosition: [3.2, 5.1, 3.2],
+    keyIntensity: 2.25,
+    keyPosition: [3.8, 5.8, 3.8],
     rimColor: "#D9B382",
-    rimIntensity: 1.4,
-    rimPosition: [-3.4, 2.6, -3.5],
+    rimIntensity: 1.45,
+    rimPosition: [-3.8, 3.0, -4.0],
     fillColor: "#7890B5",
-    fillIntensity: 0.5,
+    fillIntensity: 0.45,
   },
 };
 
+export interface FurnitureViewportHandle {
+  getCameraPose: () => CameraPose | null;
+  captureSnapshotDataUrl: () => string | null;
+}
+
 export interface FurnitureViewportProps {
+  viewportRef?: Ref<FurnitureViewportHandle>;
   furnitureId: FurnitureId;
   config: FurnitureConfig;
   cameraPreset: CameraPresetId;
   cameraResetNonce: number;
+  initialCameraPose?: CameraPose | null;
+  customCameraPose?: CameraPose | null;
+  customCameraNonce?: number;
   lightingPreset: LightingPresetId;
   autoRotate: boolean;
   showDimensions: boolean;
+  onCameraPoseChange?: (pose: CameraPose) => void;
 }
 
 interface SceneHandles {
@@ -140,19 +151,77 @@ interface SceneHandles {
   };
 }
 
+function readCameraPose(handles: SceneHandles): CameraPose {
+  const r2 = (n: number) => Math.round(n * 100) / 100;
+  return {
+    position: [
+      r2(handles.camera.position.x),
+      r2(handles.camera.position.y),
+      r2(handles.camera.position.z),
+    ],
+    target: [
+      r2(handles.controls.target.x),
+      r2(handles.controls.target.y),
+      r2(handles.controls.target.z),
+    ],
+  };
+}
+
 export function FurnitureViewport({
+  viewportRef,
   furnitureId,
   config,
   cameraPreset,
   cameraResetNonce,
+  initialCameraPose = null,
+  customCameraPose = null,
+  customCameraNonce = 0,
   lightingPreset,
   autoRotate,
   showDimensions,
+  onCameraPoseChange,
 }: FurnitureViewportProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const handlesRef = useRef<SceneHandles | null>(null);
-  const lastFurnitureIdRef = useRef<FurnitureId | null>(null);
+  const lastModelKeyRef = useRef<string | null>(null);
+  const didMountPresetRef = useRef(false);
+  const onCameraPoseChangeRef = useRef(onCameraPoseChange);
+  const initialStartupRef = useRef({
+    furnitureId,
+    variantId: config.variantId,
+    chaiseSide: config.chaiseSide,
+    cameraPreset,
+    initialCameraPose,
+  });
   const [webglError, setWebglError] = useState<string | null>(null);
+
+  const variantSpec = getVariantSpec(furnitureId, config.variantId);
+
+  useEffect(() => {
+    onCameraPoseChangeRef.current = onCameraPoseChange;
+  }, [onCameraPoseChange]);
+
+  // Expose imperative helpers so Share modal can grab exact live camera pose & PNG snapshot
+  useImperativeHandle(
+    viewportRef,
+    () => ({
+      getCameraPose: () => {
+        const h = handlesRef.current;
+        return h ? readCameraPose(h) : null;
+      },
+      captureSnapshotDataUrl: () => {
+        const h = handlesRef.current;
+        if (!h) return null;
+        h.renderer.render(h.scene, h.camera);
+        try {
+          return h.renderer.domElement.toDataURL("image/png");
+        } catch {
+          return null;
+        }
+      },
+    }),
+    []
+  );
 
   // 1. Initialize Three.js Scene, Renderer, Lights, Studio Stage, and Animation Loop
   useEffect(() => {
@@ -191,34 +260,54 @@ export function FurnitureViewport({
     const scene = new THREE.Scene();
     const initialPalette = LIGHTING_PALETTES.daylight;
     scene.background = new THREE.Color(initialPalette.background);
-    scene.fog = new THREE.Fog(initialPalette.background, 9.5, 22);
+    scene.fog = new THREE.Fog(initialPalette.background, 12, 26);
 
-    // Studio IBL reflections via built-in RoomEnvironment
     const pmremGenerator = new THREE.PMREMGenerator(renderer);
     const envRT = pmremGenerator.fromScene(new RoomEnvironment(), 0.04);
     scene.environment = envRT.texture;
     scene.environmentIntensity = initialPalette.envIntensity;
 
-    const camera = new THREE.PerspectiveCamera(36, width / height, 0.1, 45);
-    const defaultHero = FURNITURE_CATALOG.sofa.cameraPresets[0];
-    camera.position.set(...defaultHero.position);
+    // Resolve initial camera position directly from shared URL pose or initial preset
+    const startup = initialStartupRef.current;
+    const startVariant = getVariantSpec(startup.furnitureId, startup.variantId);
+    const startPreset =
+      startVariant.cameraPresets.find((p) => p.id === startup.cameraPreset) ??
+      startVariant.cameraPresets[0];
+    const startFlipX =
+      startVariant.supportsChaiseSide && startup.chaiseSide === "right" ? -1 : 1;
 
+    const camera = new THREE.PerspectiveCamera(36, width / height, 0.1, 55);
     const controls = new OrbitControls(camera, renderer.domElement);
-    controls.target.set(...defaultHero.target);
+
+    if (startup.initialCameraPose) {
+      camera.position.set(...startup.initialCameraPose.position);
+      controls.target.set(...startup.initialCameraPose.target);
+    } else {
+      camera.position.set(
+        startPreset.position[0] * startFlipX,
+        startPreset.position[1],
+        startPreset.position[2]
+      );
+      controls.target.set(
+        startPreset.target[0] * startFlipX,
+        startPreset.target[1],
+        startPreset.target[2]
+      );
+    }
+
     controls.enableDamping = true;
     controls.dampingFactor = 0.065;
     controls.rotateSpeed = 0.72;
     controls.zoomSpeed = 0.85;
     controls.panSpeed = 0.65;
     controls.minDistance = 1.25;
-    controls.maxDistance = 7.5;
+    controls.maxDistance = 9.8;
     controls.maxPolarAngle = Math.PI * 0.485;
     controls.minPolarAngle = 0.12;
     controls.autoRotate = false;
-    controls.autoRotateSpeed = 0.85;
+    controls.autoRotateSpeed = 0.8;
     controls.update();
 
-    // 3-point architectural lighting rig
     const hemiLight = new THREE.HemisphereLight(
       initialPalette.hemiSky,
       initialPalette.hemiGround,
@@ -234,14 +323,14 @@ export function FurnitureViewport({
     keyLight.castShadow = true;
     keyLight.shadow.mapSize.set(2048, 2048);
     keyLight.shadow.camera.near = 1.0;
-    keyLight.shadow.camera.far = 15;
-    keyLight.shadow.camera.left = -2.8;
-    keyLight.shadow.camera.right = 2.8;
-    keyLight.shadow.camera.top = 2.8;
-    keyLight.shadow.camera.bottom = -2.8;
+    keyLight.shadow.camera.far = 18;
+    keyLight.shadow.camera.left = -3.8;
+    keyLight.shadow.camera.right = 3.8;
+    keyLight.shadow.camera.top = 3.8;
+    keyLight.shadow.camera.bottom = -3.8;
     keyLight.shadow.bias = -0.0004;
     keyLight.shadow.normalBias = 0.022;
-    keyLight.shadow.radius = 3.2;
+    keyLight.shadow.radius = 3.0;
     scene.add(keyLight);
 
     const rimLight = new THREE.DirectionalLight(
@@ -255,15 +344,14 @@ export function FurnitureViewport({
       initialPalette.fillColor,
       initialPalette.fillIntensity
     );
-    fillLight.position.set(-3.2, 2.2, 3.6);
+    fillLight.position.set(-3.6, 2.5, 4.0);
     scene.add(fillLight);
 
-    // Seamless gallery floor + shadow catcher + subtle architectural turntable ring
     const stageGroup = new THREE.Group();
     scene.add(stageGroup);
 
     const floorMesh = new THREE.Mesh(
-      new THREE.CircleGeometry(18, 72),
+      new THREE.CircleGeometry(22, 72),
       new THREE.MeshStandardMaterial({
         color: initialPalette.floor,
         roughness: 0.94,
@@ -272,11 +360,10 @@ export function FurnitureViewport({
     );
     floorMesh.rotation.x = -Math.PI / 2;
     floorMesh.position.y = -0.002;
-    floorMesh.receiveShadow = false;
     stageGroup.add(floorMesh);
 
     const shadowFloor = new THREE.Mesh(
-      new THREE.PlaneGeometry(14, 14),
+      new THREE.PlaneGeometry(18, 18),
       new THREE.ShadowMaterial({
         opacity: initialPalette.shadowOpacity,
         color: new THREE.Color("#14110D"),
@@ -287,9 +374,8 @@ export function FurnitureViewport({
     shadowFloor.receiveShadow = true;
     stageGroup.add(shadowFloor);
 
-    // Refined architectural brass/stone floor stage ring
     const ringMesh = new THREE.Mesh(
-      new THREE.RingGeometry(1.74, 1.756, 96),
+      new THREE.RingGeometry(2.54, 2.558, 108),
       new THREE.MeshBasicMaterial({
         color: initialPalette.ring,
         transparent: true,
@@ -325,7 +411,7 @@ export function FurnitureViewport({
       camAnim: {
         active: false,
         progress: 1,
-        duration: 0.65,
+        duration: 0.68,
         fromPos: new THREE.Vector3(),
         toPos: new THREE.Vector3(),
         fromTarget: new THREE.Vector3(),
@@ -339,13 +425,17 @@ export function FurnitureViewport({
     };
     handlesRef.current = handles;
 
-    // Immediately yield camera animation when the user drags/zooms manually
     const onControlStart = () => {
       handles.camAnim.active = false;
     };
+    const onControlEnd = () => {
+      if (!handles.camAnim.active) {
+        onCameraPoseChangeRef.current?.(readCameraPose(handles));
+      }
+    };
     controls.addEventListener("start", onControlStart);
+    controls.addEventListener("end", onControlEnd);
 
-    // Resize observer
     const resizeObserver = new ResizeObserver((entries) => {
       for (const entry of entries) {
         const w = Math.max(1, Math.floor(entry.contentRect.width));
@@ -357,7 +447,6 @@ export function FurnitureViewport({
     });
     resizeObserver.observe(container);
 
-    // Render loop
     let rafId = 0;
     let prevTime = performance.now();
 
@@ -366,7 +455,6 @@ export function FurnitureViewport({
       const dt = Math.min(0.05, (now - prevTime) / 1000);
       prevTime = now;
 
-      // Smooth eased camera preset transition
       if (handles.camAnim.active) {
         handles.camAnim.progress = Math.min(
           1,
@@ -388,16 +476,15 @@ export function FurnitureViewport({
         }
       }
 
-      // Gentle entrance settle animation when swapping furniture pieces
       if (handles.revealAnim.active) {
         handles.revealAnim.progress = Math.min(
           1,
           handles.revealAnim.progress + dt / handles.revealAnim.duration
         );
         const t = 1 - Math.pow(1 - handles.revealAnim.progress, 3);
-        const scale = 0.965 + 0.035 * t;
+        const scale = 0.968 + 0.032 * t;
         modelSlot.scale.setScalar(scale);
-        modelSlot.position.y = (1 - t) * -0.025;
+        modelSlot.position.y = (1 - t) * -0.024;
         if (handles.revealAnim.progress >= 1) {
           modelSlot.scale.setScalar(1);
           modelSlot.position.y = 0;
@@ -414,6 +501,7 @@ export function FurnitureViewport({
       cancelAnimationFrame(rafId);
       resizeObserver.disconnect();
       controls.removeEventListener("start", onControlStart);
+      controls.removeEventListener("end", onControlEnd);
       controls.dispose();
       disposeObject3D(modelSlot);
       disposeObject3D(dimsSlot);
@@ -428,7 +516,7 @@ export function FurnitureViewport({
     };
   }, []);
 
-  // 2. Rebuild active 3D furniture model whenever furnitureId or material/extras config changes
+  // 2. Rebuild active 3D furniture model whenever furniture/variant/config changes
   useEffect(() => {
     const handles = handlesRef.current;
     if (!handles) return;
@@ -442,12 +530,12 @@ export function FurnitureViewport({
     const model = buildFurnitureModel(furnitureId, config);
     handles.modelSlot.add(model);
 
-    // Trigger subtle entrance settle only when switching furniture type
-    if (lastFurnitureIdRef.current !== furnitureId) {
+    const modelKey = `${furnitureId}:${config.variantId}`;
+    if (lastModelKeyRef.current !== null && lastModelKeyRef.current !== modelKey) {
       handles.revealAnim.active = true;
       handles.revealAnim.progress = 0;
-      lastFurnitureIdRef.current = furnitureId;
     }
+    lastModelKeyRef.current = modelKey;
   }, [furnitureId, config]);
 
   // 3. Update 3D architectural dimension guides
@@ -462,7 +550,7 @@ export function FurnitureViewport({
     }
 
     if (showDimensions) {
-      const dims = FURNITURE_CATALOG[furnitureId].dimensionsCm;
+      const dims = variantSpec.dimensionsCm;
       const overlay = buildDimensionsOverlay({
         widthCm: dims.width,
         depthCm: dims.depth,
@@ -471,7 +559,7 @@ export function FurnitureViewport({
       });
       handles.dimsSlot.add(overlay);
     }
-  }, [furnitureId, showDimensions, lightingPreset]);
+  }, [variantSpec, showDimensions, lightingPreset]);
 
   // 4. Apply Studio Lighting Environment Mood
   useEffect(() => {
@@ -512,25 +600,59 @@ export function FurnitureViewport({
     handles.fillLight.intensity = palette.fillIntensity;
   }, [lightingPreset]);
 
-  // 5. Smoothly animate camera when furnitureId, cameraPreset, or resetNonce changes
+  // 5. Smoothly animate camera on preset / variant / reset changes (skipping initial shared-link mount)
   useEffect(() => {
+    if (!didMountPresetRef.current) {
+      didMountPresetRef.current = true;
+      return;
+    }
     const handles = handlesRef.current;
     if (!handles) return;
 
-    const spec = FURNITURE_CATALOG[furnitureId];
     const preset =
-      spec.cameraPresets.find((p) => p.id === cameraPreset) ??
-      spec.cameraPresets[0];
+      variantSpec.cameraPresets.find((p) => p.id === cameraPreset) ??
+      variantSpec.cameraPresets[0];
+
+    const flipCamX =
+      variantSpec.supportsChaiseSide && config.chaiseSide === "right" ? -1 : 1;
 
     handles.camAnim.fromPos.copy(handles.camera.position);
-    handles.camAnim.toPos.set(...preset.position);
+    handles.camAnim.toPos.set(
+      preset.position[0] * flipCamX,
+      preset.position[1],
+      preset.position[2]
+    );
     handles.camAnim.fromTarget.copy(handles.controls.target);
-    handles.camAnim.toTarget.set(...preset.target);
+    handles.camAnim.toTarget.set(
+      preset.target[0] * flipCamX,
+      preset.target[1],
+      preset.target[2]
+    );
     handles.camAnim.progress = 0;
     handles.camAnim.active = true;
-  }, [furnitureId, cameraPreset, cameraResetNonce]);
+  }, [
+    furnitureId,
+    variantSpec,
+    cameraPreset,
+    cameraResetNonce,
+    config.chaiseSide,
+  ]);
 
-  // 6. Toggle Auto-Rotate smoothly
+  // 6. Smoothly animate camera to an imported custom shared camera pose
+  useEffect(() => {
+    if (!customCameraNonce || !customCameraPose) return;
+    const handles = handlesRef.current;
+    if (!handles) return;
+
+    handles.camAnim.fromPos.copy(handles.camera.position);
+    handles.camAnim.toPos.set(...customCameraPose.position);
+    handles.camAnim.fromTarget.copy(handles.controls.target);
+    handles.camAnim.toTarget.set(...customCameraPose.target);
+    handles.camAnim.progress = 0;
+    handles.camAnim.active = true;
+  }, [customCameraPose, customCameraNonce]);
+
+  // 7. Toggle Auto-Rotate smoothly
   useEffect(() => {
     const handles = handlesRef.current;
     if (!handles) return;
@@ -552,7 +674,7 @@ export function FurnitureViewport({
     <div
       ref={containerRef}
       className="h-full w-full cursor-grab active:cursor-grabbing select-none"
-      aria-label={`Interactive 3D view of ${FURNITURE_CATALOG[furnitureId].name}`}
+      aria-label={`Interactive 3D view of ${variantSpec.name}`}
     />
   );
 }

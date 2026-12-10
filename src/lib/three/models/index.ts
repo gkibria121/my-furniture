@@ -1,16 +1,28 @@
 import * as THREE from "three";
-import type { FurnitureConfig, FurnitureId } from "@/lib/furniture/catalog";
+import type {
+  FurnitureConfig,
+  FurnitureId,
+  FurnitureVariantId,
+} from "@/lib/furniture/catalog";
 import { buildSofaModel } from "@/lib/three/models/sofa";
 import { buildDiningTableModel } from "@/lib/three/models/diningTable";
+import { buildImperialSectionalSofa } from "@/lib/three/models/imperialSofa";
+import { buildImperialDiningTable } from "@/lib/three/models/imperialDiningTable";
 
-const MODEL_BUILDERS: Record<FurnitureId, (config: FurnitureConfig) => THREE.Group> = {
-  sofa: buildSofaModel,
-  "dining-table": buildDiningTableModel,
+const VARIANT_BUILDERS: Record<
+  FurnitureVariantId,
+  (config: FurnitureConfig) => THREE.Group
+> = {
+  "imperial-fluted": buildImperialSectionalSofa,
+  "dynasty-ribbed": buildImperialSectionalSofa,
+  "oslo-nordic": buildSofaModel,
+  "imperial-walnut-table": buildImperialDiningTable,
+  "aarhus-trestle-table": buildDiningTableModel,
 };
 
 export function buildFurnitureModel(
-  id: FurnitureId,
+  _id: FurnitureId,
   config: FurnitureConfig
 ): THREE.Group {
-  return MODEL_BUILDERS[id](config);
+  return VARIANT_BUILDERS[config.variantId](config);
 }

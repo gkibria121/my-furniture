@@ -247,7 +247,7 @@ function generateFabricTextures(
 }
 
 function generateWoodTextures(
-  kind: "wood-oak" | "wood-walnut" | "wood-ash",
+  kind: "wood-oak" | "wood-walnut" | "wood-ash" | "wood-rosewood",
   baseHex: string,
   accentHex: string,
   withPlanks: boolean,
@@ -528,6 +528,7 @@ export function getTexturesForSwatch(
     case "wood-oak":
     case "wood-walnut":
     case "wood-ash":
+    case "wood-rosewood":
       created = generateWoodTextures(
         swatch.textureKind,
         swatch.baseHex,
@@ -570,6 +571,7 @@ function getDefaultRepeat(kind: TextureKind): [number, number] {
     case "wood-oak":
     case "wood-walnut":
     case "wood-ash":
+    case "wood-rosewood":
       return [1, 1];
     case "travertine":
       return [1, 1];
