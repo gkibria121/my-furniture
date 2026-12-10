@@ -1,12 +1,22 @@
 import {
   FURNITURE_CATALOG,
+  LED_TONE_OPTIONS,
+  METAL_HARDWARE_SWATCHES,
+  SOFA_UPHOLSTERY_SWATCHES,
   getVariantSpec,
   type CameraPresetId,
+  type ChairBackStyle,
   type ChaiseSide,
+  type DiningSeatCount,
   type FurnitureConfig,
   type FurnitureId,
   type FurnitureVariantId,
+  type LedTone,
   type LightingPresetId,
+  type MetalFinishId,
+  type SofaBackStyle,
+  type SofaBayCount,
+  type TimberProfile,
 } from "@/lib/furniture/catalog";
 
 export interface CameraPose {
@@ -29,11 +39,6 @@ export const DEFAULT_BRIGHTNESS = 0.8;
 export const MIN_BRIGHTNESS = 0.35;
 export const MAX_BRIGHTNESS = 1.4;
 
-export function clampBrightness(value: number): number {
-  if (!Number.isFinite(value)) return DEFAULT_BRIGHTNESS;
-  return Math.round(Math.max(MIN_BRIGHTNESS, Math.min(MAX_BRIGHTNESS, value)) * 100) / 100;
-}
-
 const VALID_FURNITURE_IDS: FurnitureId[] = ["sofa", "dining-table"];
 const VALID_LIGHTING: LightingPresetId[] = ["daylight", "golden", "evening"];
 const VALID_CAMERA_PRESETS: CameraPresetId[] = [
@@ -43,6 +48,24 @@ const VALID_CAMERA_PRESETS: CameraPresetId[] = [
   "top",
   "detail",
 ];
+const VALID_SOFA_BACKS: SofaBackStyle[] = ["smooth", "ribbed", "tufted"];
+const VALID_CHAIR_BACKS: ChairBackStyle[] = [
+  "medallion-slat",
+  "fluted-solid",
+  "upholstered-pad",
+];
+const VALID_TIMBER_PROFILES: TimberProfile[] = ["standard", "heavy", "massive"];
+const VALID_SOFA_BAYS: SofaBayCount[] = [3, 4, 5];
+const VALID_TABLE_SEATS: DiningSeatCount[] = [4, 6, 8];
+
+export function clampBrightness(value: number): number {
+  if (!Number.isFinite(value)) return DEFAULT_BRIGHTNESS;
+  return (
+    Math.round(
+      Math.max(MIN_BRIGHTNESS, Math.min(MAX_BRIGHTNESS, value)) * 100
+    ) / 100
+  );
+}
 
 function round2(n: number): number {
   return Math.round(n * 100) / 100;
@@ -61,11 +84,7 @@ function parseBoolParam(value: string | null, fallback: boolean): boolean {
 }
 
 export function encodeCameraPose(pose: CameraPose): string {
-  const nums = [
-    ...pose.position.map(round2),
-    ...pose.target.map(round2),
-  ];
-  return nums.join(",");
+  return [...pose.position.map(round2), ...pose.target.map(round2)].join(",");
 }
 
 export function decodeCameraPose(raw: string | null): CameraPose | null {
@@ -74,14 +93,13 @@ export function decodeCameraPose(raw: string | null): CameraPose | null {
   if (parts.length !== 6 || parts.some((n) => !Number.isFinite(n))) {
     return null;
   }
-  // Guard against extreme / broken camera coordinates
   const clampCoord = (v: number, min: number, max: number) =>
     Math.max(min, Math.min(max, v));
   return {
     position: [
-      clampCoord(parts[0], -15, 15),
-      clampCoord(parts[1], 0.15, 15),
-      clampCoord(parts[2], -15, 15),
+      clampCoord(parts[0], -16, 16),
+      clampCoord(parts[1], 0.15, 16),
+      clampCoord(parts[2], -16, 16),
     ],
     target: [
       clampCoord(parts[3], -6, 6),
@@ -104,17 +122,22 @@ export function getDefaultStudioState(): ShareableStudioState {
   };
 }
 
-/**
- * Validates and normalizes an untrusted partial object into a safe ShareableStudioState.
- */
 function normalizeRawConfig(raw: {
   item?: string | null;
   v?: string | null;
   p?: string | null;
   s?: string | null;
+  m?: string | null;
   extras?: string | boolean | null;
   led?: string | boolean | null;
+  ledt?: string | null;
   chaise?: string | null;
+  bays?: string | number | null;
+  back?: string | null;
+  seats?: string | number | null;
+  bulk?: string | null;
+  cb?: string | null;
+  cc?: string | null;
   light?: string | null;
   b?: string | number | null;
   specs?: string | boolean | null;
@@ -142,6 +165,11 @@ function normalizeRawConfig(raw: {
       ? raw.s
       : variantSpec.defaultSecondaryFinishId;
 
+  const metalFinishId: MetalFinishId =
+    raw.m && METAL_HARDWARE_SWATCHES.some((m) => m.id === raw.m)
+      ? (raw.m as MetalFinishId)
+      : variantSpec.defaultMetalFinishId;
+
   const showExtras =
     typeof raw.extras === "boolean"
       ? raw.extras
@@ -152,8 +180,46 @@ function normalizeRawConfig(raw: {
       ? raw.led
       : parseBoolParam(raw.led ?? null, true);
 
-  const chaiseSide: ChaiseSide =
-    raw.chaise === "right" ? "right" : "left";
+  const ledTone: LedTone =
+    raw.ledt && LED_TONE_OPTIONS.some((t) => t.id === raw.ledt)
+      ? (raw.ledt as LedTone)
+      : "warm-gold";
+
+  const chaiseSide: ChaiseSide = raw.chaise === "right" ? "right" : "left";
+
+  const parsedBays = Number(raw.bays);
+  const sofaBays: SofaBayCount = VALID_SOFA_BAYS.includes(
+    parsedBays as SofaBayCount
+  )
+    ? (parsedBays as SofaBayCount)
+    : variantSpec.defaultSofaBays;
+
+  const sofaBackStyle: SofaBackStyle =
+    raw.back && VALID_SOFA_BACKS.includes(raw.back as SofaBackStyle)
+      ? (raw.back as SofaBackStyle)
+      : variantSpec.defaultSofaBackStyle;
+
+  const parsedSeats = Number(raw.seats);
+  const tableSeats: DiningSeatCount = VALID_TABLE_SEATS.includes(
+    parsedSeats as DiningSeatCount
+  )
+    ? (parsedSeats as DiningSeatCount)
+    : variantSpec.defaultTableSeats;
+
+  const timberProfile: TimberProfile =
+    raw.bulk && VALID_TIMBER_PROFILES.includes(raw.bulk as TimberProfile)
+      ? (raw.bulk as TimberProfile)
+      : variantSpec.defaultTimberProfile;
+
+  const chairBackStyle: ChairBackStyle =
+    raw.cb && VALID_CHAIR_BACKS.includes(raw.cb as ChairBackStyle)
+      ? (raw.cb as ChairBackStyle)
+      : variantSpec.defaultChairBackStyle;
+
+  const chairCushionId =
+    raw.cc && SOFA_UPHOLSTERY_SWATCHES.some((sw) => sw.id === raw.cc)
+      ? raw.cc
+      : variantSpec.defaultChairCushionId;
 
   const lightingPreset: LightingPresetId =
     raw.light && VALID_LIGHTING.includes(raw.light as LightingPresetId)
@@ -206,9 +272,17 @@ function normalizeRawConfig(raw: {
       variantId,
       primaryFinishId,
       secondaryFinishId,
+      metalFinishId,
       showExtras,
       ledAccentOn,
+      ledTone,
       chaiseSide,
+      sofaBays,
+      sofaBackStyle,
+      tableSeats,
+      timberProfile,
+      chairBackStyle,
+      chairCushionId,
     },
     lightingPreset,
     brightness,
@@ -219,9 +293,6 @@ function normalizeRawConfig(raw: {
   };
 }
 
-/**
- * Serializes the active furniture & studio view state into clean, compact query params.
- */
 export function buildShareSearchParams(
   state: ShareableStudioState,
   options?: { includeCamera?: boolean }
@@ -234,13 +305,35 @@ export function buildShareSearchParams(
   params.set("v", state.config.variantId);
   params.set("p", state.config.primaryFinishId);
   params.set("s", state.config.secondaryFinishId);
+  if (state.config.metalFinishId !== variant.defaultMetalFinishId) {
+    params.set("m", state.config.metalFinishId);
+  }
   params.set("extras", state.config.showExtras ? "1" : "0");
 
   if (variant.supportsLed) {
     params.set("led", state.config.ledAccentOn ? "1" : "0");
+    if (state.config.ledTone !== "warm-gold") {
+      params.set("ledt", state.config.ledTone);
+    }
   }
   if (variant.supportsChaiseSide) {
     params.set("chaise", state.config.chaiseSide);
+  }
+  if (variant.supportsSofaBays) {
+    params.set("bays", String(state.config.sofaBays));
+  }
+  if (variant.supportsSofaBackStyle) {
+    params.set("back", state.config.sofaBackStyle);
+  }
+  if (variant.supportsTableSeats) {
+    params.set("seats", String(state.config.tableSeats));
+  }
+  if (variant.supportsTimberProfile) {
+    params.set("bulk", state.config.timberProfile);
+  }
+  if (variant.supportsChairCustom) {
+    params.set("cb", state.config.chairBackStyle);
+    params.set("cc", state.config.chairCushionId);
   }
 
   if (state.lightingPreset !== "daylight") {
@@ -265,9 +358,6 @@ export function buildShareSearchParams(
   return params;
 }
 
-/**
- * Builds a complete shareable URL string using the current browser origin & path.
- */
 export function buildShareUrl(
   state: ShareableStudioState,
   options?: { includeCamera?: boolean; origin?: string; pathname?: string }
@@ -285,9 +375,6 @@ export function buildShareUrl(
   return query ? `${origin}${pathname}?${query}` : `${origin}${pathname}`;
 }
 
-/**
- * Parses URLSearchParams into a validated ShareableStudioState.
- */
 export function parseShareSearchParams(
   params: URLSearchParams | { get: (name: string) => string | null }
 ): ShareableStudioState {
@@ -296,9 +383,17 @@ export function parseShareSearchParams(
     v: params.get("v"),
     p: params.get("p"),
     s: params.get("s"),
+    m: params.get("m"),
     extras: params.get("extras"),
     led: params.get("led"),
+    ledt: params.get("ledt"),
     chaise: params.get("chaise"),
+    bays: params.get("bays"),
+    back: params.get("back"),
+    seats: params.get("seats"),
+    bulk: params.get("bulk"),
+    cb: params.get("cb"),
+    cc: params.get("cc"),
     light: params.get("light"),
     b: params.get("b"),
     specs: params.get("specs"),
@@ -308,23 +403,37 @@ export function parseShareSearchParams(
   });
 }
 
-/**
- * Serializes the studio configuration as human-readable JSON for sharing or quoting.
- */
 export function serializeShareConfigJson(
   state: ShareableStudioState,
   includeCamera = true
 ): string {
   const variant = getVariantSpec(state.furnitureId, state.config.variantId);
   const payload: Record<string, unknown> = {
-    schema: "atelier-forma-v1",
+    schema: "atelier-forma-v2",
     item: state.furnitureId,
     variant: state.config.variantId,
     primaryFinish: state.config.primaryFinishId,
     secondaryFinish: state.config.secondaryFinishId,
+    metalFinish: state.config.metalFinishId,
     showExtras: state.config.showExtras,
-    ...(variant.supportsLed ? { ledAccentOn: state.config.ledAccentOn } : {}),
+    ...(variant.supportsLed
+      ? { ledAccentOn: state.config.ledAccentOn, ledTone: state.config.ledTone }
+      : {}),
     ...(variant.supportsChaiseSide ? { chaiseSide: state.config.chaiseSide } : {}),
+    ...(variant.supportsSofaBays ? { sofaBays: state.config.sofaBays } : {}),
+    ...(variant.supportsSofaBackStyle
+      ? { sofaBackStyle: state.config.sofaBackStyle }
+      : {}),
+    ...(variant.supportsTableSeats ? { tableSeats: state.config.tableSeats } : {}),
+    ...(variant.supportsTimberProfile
+      ? { timberProfile: state.config.timberProfile }
+      : {}),
+    ...(variant.supportsChairCustom
+      ? {
+          chairBackStyle: state.config.chairBackStyle,
+          chairCushion: state.config.chairCushionId,
+        }
+      : {}),
     lighting: state.lightingPreset,
     brightness: round2(state.brightness),
     showDimensions: state.showDimensions,
@@ -342,10 +451,6 @@ export function serializeShareConfigJson(
   return JSON.stringify(payload, null, 2);
 }
 
-/**
- * Accepts a full share URL, a query string (?item=...), or a JSON config string
- * and returns a validated ShareableStudioState or a user-friendly error.
- */
 export function parseSharedInput(
   input: string
 ): { ok: true; state: ShareableStudioState } | { ok: false; error: string } {
@@ -354,7 +459,6 @@ export function parseSharedInput(
     return { ok: false, error: "Paste a shareable link or JSON config first." };
   }
 
-  // 1. Try JSON format
   if (trimmed.startsWith("{")) {
     try {
       const parsed = JSON.parse(trimmed) as Record<string, unknown>;
@@ -393,6 +497,12 @@ export function parseSharedInput(
             : typeof parsed.s === "string"
               ? parsed.s
               : null,
+        m:
+          typeof parsed.metalFinish === "string"
+            ? parsed.metalFinish
+            : typeof parsed.m === "string"
+              ? parsed.m
+              : null,
         extras:
           typeof parsed.showExtras === "boolean"
             ? parsed.showExtras
@@ -405,11 +515,53 @@ export function parseSharedInput(
             : typeof parsed.led === "boolean"
               ? parsed.led
               : null,
+        ledt:
+          typeof parsed.ledTone === "string"
+            ? parsed.ledTone
+            : typeof parsed.ledt === "string"
+              ? parsed.ledt
+              : null,
         chaise:
           typeof parsed.chaiseSide === "string"
             ? parsed.chaiseSide
             : typeof parsed.chaise === "string"
               ? parsed.chaise
+              : null,
+        bays:
+          typeof parsed.sofaBays === "number" || typeof parsed.sofaBays === "string"
+            ? parsed.sofaBays
+            : typeof parsed.bays === "number" || typeof parsed.bays === "string"
+              ? parsed.bays
+              : null,
+        back:
+          typeof parsed.sofaBackStyle === "string"
+            ? parsed.sofaBackStyle
+            : typeof parsed.back === "string"
+              ? parsed.back
+              : null,
+        seats:
+          typeof parsed.tableSeats === "number" || typeof parsed.tableSeats === "string"
+            ? parsed.tableSeats
+            : typeof parsed.seats === "number" || typeof parsed.seats === "string"
+              ? parsed.seats
+              : null,
+        bulk:
+          typeof parsed.timberProfile === "string"
+            ? parsed.timberProfile
+            : typeof parsed.bulk === "string"
+              ? parsed.bulk
+              : null,
+        cb:
+          typeof parsed.chairBackStyle === "string"
+            ? parsed.chairBackStyle
+            : typeof parsed.cb === "string"
+              ? parsed.cb
+              : null,
+        cc:
+          typeof parsed.chairCushion === "string"
+            ? parsed.chairCushion
+            : typeof parsed.cc === "string"
+              ? parsed.cc
               : null,
         light:
           typeof parsed.lighting === "string"
@@ -445,11 +597,13 @@ export function parseSharedInput(
       });
       return { ok: true, state };
     } catch {
-      return { ok: false, error: "Could not parse JSON. Check syntax and try again." };
+      return {
+        ok: false,
+        error: "Could not parse JSON. Check syntax and try again.",
+      };
     }
   }
 
-  // 2. Try URL or raw query string (?item=... or item=...)
   let queryStr = trimmed;
   try {
     if (trimmed.includes("://")) {

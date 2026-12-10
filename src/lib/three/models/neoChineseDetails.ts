@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
+import { LED_TONE_OPTIONS, type LedTone } from "@/lib/furniture/catalog";
 
 const pillowTexCache = new Map<string, THREE.CanvasTexture>();
 let silkRugTextureCache: THREE.CanvasTexture | null = null;
@@ -459,14 +460,27 @@ export function createWaterfallArch(options: {
   return group;
 }
 
+export function getLedToneColors(tone: LedTone = "warm-gold"): {
+  emissiveHex: string;
+  lightHex: string;
+} {
+  const found =
+    LED_TONE_OPTIONS.find((t) => t.id === tone) ?? LED_TONE_OPTIONS[0];
+  return { emissiveHex: found.emissiveHex, lightHex: found.lightHex };
+}
+
 /**
- * Creates a warm amber recessed LED strip light bar.
+ * Creates a recessed LED strip light bar with selectable color warmth.
  */
-export function createWarmLedMaterial(enabled: boolean): THREE.MeshStandardMaterial {
+export function createWarmLedMaterial(
+  enabled: boolean,
+  tone: LedTone = "warm-gold"
+): THREE.MeshStandardMaterial {
   if (enabled) {
+    const { emissiveHex } = getLedToneColors(tone);
     return new THREE.MeshStandardMaterial({
-      color: "#FFF2D4",
-      emissive: new THREE.Color("#FFB24C"),
+      color: "#FFF6E3",
+      emissive: new THREE.Color(emissiveHex),
       emissiveIntensity: 3.1,
       roughness: 0.2,
       metalness: 0.0,

@@ -10,7 +10,10 @@ import type {
   FurnitureId,
   LightingPresetId,
 } from "@/lib/furniture/catalog";
-import { getVariantSpec } from "@/lib/furniture/catalog";
+import {
+  getResolvedDimensionsCm,
+  getVariantSpec,
+} from "@/lib/furniture/catalog";
 import type { CameraPose } from "@/lib/furniture/shareConfig";
 import { buildFurnitureModel } from "@/lib/three/models";
 import { buildDimensionsOverlay } from "@/lib/three/dimensions";
@@ -312,7 +315,7 @@ export function FurnitureViewport({
     controls.zoomSpeed = 0.85;
     controls.panSpeed = 0.65;
     controls.minDistance = 1.25;
-    controls.maxDistance = 9.8;
+    controls.maxDistance = 11.5;
     controls.maxPolarAngle = Math.PI * 0.485;
     controls.minPolarAngle = 0.12;
     controls.autoRotate = false;
@@ -334,11 +337,11 @@ export function FurnitureViewport({
     keyLight.castShadow = true;
     keyLight.shadow.mapSize.set(2048, 2048);
     keyLight.shadow.camera.near = 1.0;
-    keyLight.shadow.camera.far = 18;
-    keyLight.shadow.camera.left = -3.8;
-    keyLight.shadow.camera.right = 3.8;
-    keyLight.shadow.camera.top = 3.8;
-    keyLight.shadow.camera.bottom = -3.8;
+    keyLight.shadow.camera.far = 20;
+    keyLight.shadow.camera.left = -4.5;
+    keyLight.shadow.camera.right = 4.5;
+    keyLight.shadow.camera.top = 4.5;
+    keyLight.shadow.camera.bottom = -4.5;
     keyLight.shadow.bias = -0.0004;
     keyLight.shadow.normalBias = 0.022;
     keyLight.shadow.radius = 3.0;
@@ -561,7 +564,7 @@ export function FurnitureViewport({
     }
 
     if (showDimensions) {
-      const dims = variantSpec.dimensionsCm;
+      const dims = getResolvedDimensionsCm(furnitureId, config);
       const overlay = buildDimensionsOverlay({
         widthCm: dims.width,
         depthCm: dims.depth,
@@ -570,7 +573,7 @@ export function FurnitureViewport({
       });
       handles.dimsSlot.add(overlay);
     }
-  }, [variantSpec, showDimensions, lightingPreset, brightness]);
+  }, [furnitureId, config, showDimensions, lightingPreset, brightness]);
 
   // 4. Apply Studio Lighting Environment Mood + Real-Time Brightness Controller
   useEffect(() => {

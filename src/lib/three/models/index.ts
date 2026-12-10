@@ -15,8 +15,10 @@ const VARIANT_BUILDERS: Record<
 > = {
   "imperial-fluted": buildImperialSectionalSofa,
   "dynasty-ribbed": buildImperialSectionalSofa,
+  "emperor-u-shape": buildImperialSectionalSofa,
   "oslo-nordic": buildSofaModel,
   "imperial-walnut-table": buildImperialDiningTable,
+  "sovereign-arch-table": buildImperialDiningTable,
   "aarhus-trestle-table": buildDiningTableModel,
 };
 

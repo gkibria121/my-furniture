@@ -176,7 +176,7 @@ export function buildSofaModel(config: FurnitureConfig): THREE.Group {
   const legMat = createMaterialFromSwatch(legSwatch, {
     repeat: [1.2, 1.2],
   });
-  const brassMat = createBrassAccentMaterial();
+  const brassMat = createBrassAccentMaterial(config.metalFinishId);
   const darkFeltMat = new THREE.MeshStandardMaterial({
     color: "#1b1a18",
     roughness: 0.95,

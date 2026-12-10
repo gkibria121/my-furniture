@@ -7,6 +7,7 @@ import {
   Check,
   FlipHorizontal2,
   Lightbulb,
+  Link2,
   Moon,
   PanelRightClose,
   PanelRightOpen,
@@ -22,17 +23,28 @@ import {
 import {
   FURNITURE_CATALOG,
   FURNITURE_LIST,
+  LED_TONE_OPTIONS,
+  METAL_HARDWARE_SWATCHES,
+  SOFA_UPHOLSTERY_SWATCHES,
+  getMetalSwatchById,
+  getResolvedDimensionsCm,
   getSwatchById,
   getVariantSpec,
   type CameraPresetId,
+  type ChairBackStyle,
   type ChaiseSide,
+  type DiningSeatCount,
   type FurnitureConfig,
   type FurnitureId,
   type FurnitureVariantId,
   type LightingPresetId,
+  type SofaBackStyle,
+  type SofaBayCount,
+  type TimberProfile,
 } from "@/lib/furniture/catalog";
 import {
   buildShareSearchParams,
+  buildShareUrl,
   DEFAULT_BRIGHTNESS,
   getDefaultStudioState,
   MAX_BRIGHTNESS,
@@ -97,11 +109,28 @@ const LIGHTING_OPTIONS: Array<{
   { id: "evening", label: "Evening", icon: Moon },
 ];
 
+const SOFA_BACK_LABELS: Array<{ id: SofaBackStyle; label: string }> = [
+  { id: "smooth", label: "Smooth" },
+  { id: "ribbed", label: "Ribbed" },
+  { id: "tufted", label: "Tufted" },
+];
+
+const TIMBER_BULK_LABELS: Array<{ id: TimberProfile; label: string }> = [
+  { id: "standard", label: "Standard" },
+  { id: "heavy", label: "Heavy" },
+  { id: "massive", label: "Massive" },
+];
+
+const CHAIR_BACK_LABELS: Array<{ id: ChairBackStyle; label: string }> = [
+  { id: "medallion-slat", label: "Medallion" },
+  { id: "fluted-solid", label: "Fluted" },
+  { id: "upholstered-pad", label: "Padded" },
+];
+
 export function FurnitureStudio() {
   const searchParams = useSearchParams();
   const viewportRef = useRef<FurnitureViewportHandle | null>(null);
 
-  // Hydrate initial state synchronously from URL query string when opening a shared link
   const [initialState] = useState<ShareableStudioState>(() => {
     const hasParams =
       searchParams.has("item") ||
@@ -156,6 +185,8 @@ export function FurnitureStudio() {
   const activeSpec = FURNITURE_CATALOG[selectedId];
   const activeConfig = configs[selectedId];
   const activeVariant = getVariantSpec(selectedId, activeConfig.variantId);
+  const resolvedDims = getResolvedDimensionsCm(selectedId, activeConfig);
+
   const primarySwatch = getSwatchById(
     activeSpec.primarySwatches,
     activeConfig.primaryFinishId
@@ -163,6 +194,11 @@ export function FurnitureStudio() {
   const secondarySwatch = getSwatchById(
     activeSpec.secondarySwatches,
     activeConfig.secondaryFinishId
+  );
+  const metalSwatch = getMetalSwatchById(activeConfig.metalFinishId);
+  const chairSwatch = getSwatchById(
+    SOFA_UPHOLSTERY_SWATCHES,
+    activeConfig.chairCushionId
   );
 
   const isDark = lightingPreset === "evening" || brightness <= 0.52;
@@ -197,7 +233,7 @@ export function FurnitureStudio() {
     ]
   );
 
-  // Continuously keep the browser URL in sync with what the user sees & changes
+  // Continuously keep browser URL in sync with everything the user sees & changes
   useEffect(() => {
     if (typeof window === "undefined") return;
     const params = buildShareSearchParams(currentShareState, {
@@ -229,7 +265,14 @@ export function FurnitureStudio() {
           variantId,
           primaryFinishId: nextVariant.defaultPrimaryFinishId,
           secondaryFinishId: nextVariant.defaultSecondaryFinishId,
+          metalFinishId: nextVariant.defaultMetalFinishId,
           showExtras: nextVariant.defaultShowExtras,
+          sofaBays: nextVariant.defaultSofaBays,
+          sofaBackStyle: nextVariant.defaultSofaBackStyle,
+          tableSeats: nextVariant.defaultTableSeats,
+          timberProfile: nextVariant.defaultTimberProfile,
+          chairBackStyle: nextVariant.defaultChairBackStyle,
+          chairCushionId: nextVariant.defaultChairCushionId,
         },
       }));
       setCameraPreset("hero");
@@ -268,13 +311,27 @@ export function FurnitureStudio() {
   );
 
   const handleOpenShareModal = useCallback(() => {
-    // Capture the exact current camera coordinates right as Share is clicked
     const exactPose = viewportRef.current?.getCameraPose();
     if (exactPose) {
       setLiveCameraPose(exactPose);
     }
     setShareModalOpen(true);
   }, []);
+
+  const handleQuickCopyLink = useCallback(async () => {
+    const exactPose = viewportRef.current?.getCameraPose() ?? liveCameraPose;
+    const stateToCopy: ShareableStudioState = {
+      ...currentShareState,
+      cameraPose: exactPose,
+    };
+    const url = buildShareUrl(stateToCopy, { includeCamera: true });
+    try {
+      await navigator.clipboard.writeText(url);
+      showToast("Shareable 3D link copied to clipboard");
+    } catch {
+      handleOpenShareModal();
+    }
+  }, [currentShareState, liveCameraPose, showToast, handleOpenShareModal]);
 
   const handleImportState = useCallback(
     (imported: ShareableStudioState) => {
@@ -306,7 +363,6 @@ export function FurnitureStudio() {
     return viewportRef.current?.captureSnapshotDataUrl() ?? null;
   }, []);
 
-  // Keyboard shortcuts for fast studio navigation
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (
@@ -326,8 +382,8 @@ export function FurnitureStudio() {
   }, [shareModalOpen, handleSelectFurniture, handleResetView]);
 
   const surfaceClass = isDark
-    ? "bg-[#1A1C22]/82 border-white/12 text-stone-100 shadow-[0_12px_40px_rgba(0,0,0,0.48)]"
-    : "bg-[#FAF8F4]/84 border-stone-900/10 text-stone-900 shadow-[0_12px_36px_rgba(32,26,18,0.08)]";
+    ? "bg-[#1A1C22]/84 border-white/12 text-stone-100 shadow-[0_12px_40px_rgba(0,0,0,0.48)]"
+    : "bg-[#FAF8F4]/86 border-stone-900/10 text-stone-900 shadow-[0_12px_36px_rgba(32,26,18,0.08)]";
 
   const subtleTextClass = isDark ? "text-stone-400" : "text-stone-500";
   const dividerClass = isDark ? "border-white/10" : "border-stone-900/8";
@@ -337,6 +393,9 @@ export function FurnitureStudio() {
   const pillIdleClass = isDark
     ? "text-stone-300 hover:bg-white/8 hover:text-white"
     : "text-stone-600 hover:bg-stone-900/6 hover:text-stone-950";
+  const segBgClass = isDark
+    ? "border-white/10 bg-white/[0.04]"
+    : "border-stone-900/10 bg-stone-900/[0.04]";
 
   return (
     <main className="relative h-dvh w-screen overflow-hidden">
@@ -399,7 +458,6 @@ export function FurnitureStudio() {
             </div>
           </div>
 
-          {/* Primary Furniture Selector (Sofa / Dining Table) */}
           <nav
             aria-label="Select furniture category"
             className={`inline-flex items-center gap-1.5 rounded-2xl border p-1.5 backdrop-blur-xl transition-colors duration-300 ${surfaceClass}`}
@@ -447,9 +505,8 @@ export function FurnitureStudio() {
           </nav>
         </div>
 
-        {/* Right: Lighting Environment, Brightness Controller, Studio Utilities & Share Button */}
+        {/* Right: Brightness, Studio Lighting, Utilities & Share */}
         <div className="pointer-events-auto flex flex-wrap items-center justify-end gap-2">
-          {/* Real-Time Studio Brightness Slider */}
           <div
             className={`hidden items-center gap-2 rounded-2xl border px-3 py-2 backdrop-blur-xl transition-colors duration-300 sm:inline-flex ${surfaceClass}`}
             title="Adjust studio lighting & backdrop brightness"
@@ -470,9 +527,9 @@ export function FurnitureStudio() {
               step={0.02}
               value={brightness}
               onChange={(e) => setBrightness(Number(e.target.value))}
-              className="h-1.5 w-22 cursor-pointer appearance-none rounded-full bg-current/20 accent-amber-600 dark:accent-amber-400"
+              className="h-1.5 w-20 cursor-pointer appearance-none rounded-full bg-current/20 accent-amber-600 dark:accent-amber-400"
             />
-            <span className="w-9 text-right text-[11px] font-semibold tabular-nums">
+            <span className="w-8 text-right text-[11px] font-semibold tabular-nums">
               {Math.round(brightness * 100)}%
             </span>
           </div>
@@ -480,7 +537,7 @@ export function FurnitureStudio() {
           <div
             role="group"
             aria-label="Studio lighting environment"
-            className={`hidden items-center gap-1 rounded-2xl border p-1.5 backdrop-blur-xl transition-colors duration-300 lg:inline-flex ${surfaceClass}`}
+            className={`hidden items-center gap-1 rounded-2xl border p-1.5 backdrop-blur-xl transition-colors duration-300 xl:inline-flex ${surfaceClass}`}
           >
             {LIGHTING_OPTIONS.map((opt) => {
               const Icon = opt.icon;
@@ -511,7 +568,7 @@ export function FurnitureStudio() {
               onClick={() => setAutoRotate((v) => !v)}
               aria-pressed={autoRotate}
               title={autoRotate ? "Pause turntable rotation" : "Auto-rotate 3D model"}
-              className={`flex cursor-pointer items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-medium transition-all ${
+              className={`flex cursor-pointer items-center gap-1.5 rounded-xl px-2 py-1.5 text-xs font-medium transition-all ${
                 autoRotate ? pillActiveClass : pillIdleClass
               }`}
             >
@@ -519,7 +576,6 @@ export function FurnitureStudio() {
                 className={`h-3.5 w-3.5 ${autoRotate ? "animate-spin" : ""}`}
                 style={autoRotate ? { animationDuration: "5s" } : undefined}
               />
-              <span className="hidden xl:inline">Spin</span>
             </button>
 
             <button
@@ -527,12 +583,11 @@ export function FurnitureStudio() {
               onClick={() => setShowDimensions((v) => !v)}
               aria-pressed={showDimensions}
               title="Toggle 3D architectural dimensions (D)"
-              className={`flex cursor-pointer items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-medium transition-all ${
+              className={`flex cursor-pointer items-center gap-1.5 rounded-xl px-2 py-1.5 text-xs font-medium transition-all ${
                 showDimensions ? pillActiveClass : pillIdleClass
               }`}
             >
               <Ruler className="h-3.5 w-3.5" />
-              <span className="hidden xl:inline">Specs</span>
             </button>
 
             <button
@@ -544,7 +599,15 @@ export function FurnitureStudio() {
               <RotateCcw className="h-3.5 w-3.5" />
             </button>
 
-            {/* Primary Share Config & View Button */}
+            <button
+              type="button"
+              onClick={handleQuickCopyLink}
+              title="Quick copy shareable link"
+              className={`flex cursor-pointer items-center rounded-xl p-1.5 transition-all ${pillIdleClass}`}
+            >
+              <Link2 className="h-3.5 w-3.5" />
+            </button>
+
             <button
               type="button"
               onClick={handleOpenShareModal}
@@ -572,16 +635,16 @@ export function FurnitureStudio() {
         </div>
       </header>
 
-      {/* Right Floating Variant & Finish Configurator Panel */}
+      {/* Right Floating Variant & Deep Configurator Panel */}
       {inspectorOpen && (
         <aside
           aria-label="Furniture variant and finish customizer"
-          className={`pointer-events-auto fixed right-4 bottom-20 z-20 max-h-[calc(100dvh-10.5rem)] w-[calc(100vw-2rem)] max-w-[348px] overflow-y-auto rounded-3xl border p-5 backdrop-blur-xl transition-colors duration-300 sm:top-24 sm:right-6 sm:bottom-auto sm:w-[336px] ${surfaceClass}`}
+          className={`pointer-events-auto fixed right-4 bottom-20 z-20 max-h-[calc(100dvh-10.5rem)] w-[calc(100vw-2rem)] max-w-[356px] overflow-y-auto rounded-3xl border p-5 backdrop-blur-xl transition-colors duration-300 sm:top-24 sm:right-6 sm:bottom-auto sm:w-[344px] ${surfaceClass}`}
         >
-          {/* Style Variant Switcher */}
+          {/* 1. Design Variant Selector */}
           <div>
             <span className="text-[10px] font-semibold tracking-[0.2em] uppercase opacity-70">
-              Design Variants
+              Design Variants ({activeSpec.variants.length})
             </span>
             <div className="mt-2 grid grid-cols-1 gap-1.5">
               {activeSpec.variants.map((variant) => {
@@ -637,15 +700,14 @@ export function FurnitureStudio() {
             </div>
           </div>
 
-          {/* Active Variant Description & Architectural Dimensions */}
-          <div className={`mt-4 border-t pt-4 ${dividerClass}`}>
+          {/* 2. Live Architectural Dimensions */}
+          <div className={`mt-4 border-t pt-3.5 ${dividerClass}`}>
             <h2 className="font-serif text-xl font-semibold tracking-tight">
               {activeVariant.name}
             </h2>
             <p className={`mt-1 text-xs leading-relaxed ${subtleTextClass}`}>
               {activeVariant.description}
             </p>
-
             <div
               className={`mt-3 grid grid-cols-3 gap-2 rounded-2xl border p-2 text-center ${
                 isDark
@@ -658,7 +720,7 @@ export function FurnitureStudio() {
                   Width
                 </p>
                 <p className="mt-0.5 text-xs font-semibold tabular-nums">
-                  {activeVariant.dimensionsCm.width} cm
+                  {resolvedDims.width} cm
                 </p>
               </div>
               <div className={`border-x ${dividerClass}`}>
@@ -666,7 +728,7 @@ export function FurnitureStudio() {
                   Depth
                 </p>
                 <p className="mt-0.5 text-xs font-semibold tabular-nums">
-                  {activeVariant.dimensionsCm.depth} cm
+                  {resolvedDims.depth} cm
                 </p>
               </div>
               <div>
@@ -674,127 +736,306 @@ export function FurnitureStudio() {
                   Height
                 </p>
                 <p className="mt-0.5 text-xs font-semibold tabular-nums">
-                  {activeVariant.dimensionsCm.height} cm
+                  {resolvedDims.height} cm
                 </p>
               </div>
             </div>
           </div>
 
-          {/* Primary Finish Swatches */}
-          <div className={`mt-4 border-t pt-4 ${dividerClass}`}>
-            <div className="flex items-baseline justify-between gap-2">
-              <span className="text-[11px] font-semibold tracking-wider uppercase">
-                {activeSpec.primaryFinishLabel}
+          {/* 3. Structural Size & Architecture Controls */}
+          {(activeVariant.supportsSofaBays ||
+            activeVariant.supportsSofaBackStyle ||
+            activeVariant.supportsChaiseSide ||
+            activeVariant.supportsTableSeats ||
+            activeVariant.supportsTimberProfile ||
+            activeVariant.supportsChairCustom) && (
+            <div className={`mt-4 space-y-3 border-t pt-4 ${dividerClass}`}>
+              <span className="block text-[10px] font-semibold tracking-[0.2em] uppercase opacity-70">
+                Size & Carpentry Structure
               </span>
-              <span className={`truncate text-xs font-medium ${subtleTextClass}`}>
-                {primarySwatch.name}
-              </span>
-            </div>
-            <div className="mt-2.5 flex flex-wrap items-center gap-2">
-              {activeSpec.primarySwatches.map((swatch) => {
-                const selected = swatch.id === activeConfig.primaryFinishId;
-                const lightSwatch =
-                  swatch.id === "oatmeal-boucle" ||
-                  swatch.id === "champagne-linen" ||
-                  swatch.id === "warm-travertine";
-                return (
-                  <button
-                    key={swatch.id}
-                    type="button"
-                    onClick={() =>
-                      updateActiveConfig({ primaryFinishId: swatch.id })
-                    }
-                    title={swatch.name}
-                    aria-label={`${activeSpec.primaryFinishLabel}: ${swatch.name}`}
-                    aria-pressed={selected}
-                    className={`relative flex h-8 w-8 cursor-pointer items-center justify-center rounded-full transition-transform duration-150 hover:scale-105 ${
-                      selected
-                        ? isDark
-                          ? "ring-2 ring-stone-100 ring-offset-2 ring-offset-[#1A1C22]"
-                          : "ring-2 ring-stone-900 ring-offset-2 ring-offset-[#FAF8F4]"
-                        : "ring-1 ring-black/15"
-                    }`}
-                    style={{ backgroundColor: swatch.swatchHex }}
-                  >
-                    {selected && (
-                      <Check
-                        className={`h-3.5 w-3.5 ${
-                          lightSwatch ? "text-stone-900" : "text-white"
+
+              {/* Sofa Seating Bays (3 / 4 / 5) */}
+              {activeVariant.supportsSofaBays && (
+                <div>
+                  <span className="text-[11px] font-semibold">Seating Size</span>
+                  <div className={`mt-1.5 grid grid-cols-3 gap-1 rounded-xl border p-1 ${segBgClass}`}>
+                    {([3, 4, 5] as SofaBayCount[]).map((bays) => (
+                      <button
+                        key={bays}
+                        type="button"
+                        onClick={() => updateActiveConfig({ sofaBays: bays })}
+                        className={`cursor-pointer rounded-lg py-1.5 text-xs font-semibold transition-all ${
+                          activeConfig.sofaBays === bays
+                            ? pillActiveClass
+                            : pillIdleClass
                         }`}
-                        strokeWidth={2.5}
-                      />
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
+                      >
+                        {bays}-Bay
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
 
-          {/* Secondary Wood / Frame Swatches */}
-          <div className={`mt-4 border-t pt-4 ${dividerClass}`}>
-            <div className="flex items-baseline justify-between gap-2">
-              <span className="text-[11px] font-semibold tracking-wider uppercase">
-                {activeSpec.secondaryFinishLabel}
-              </span>
-              <span className={`truncate text-xs font-medium ${subtleTextClass}`}>
-                {secondarySwatch.name}
-              </span>
-            </div>
-            <div className="mt-2.5 flex flex-wrap items-center gap-2">
-              {activeSpec.secondarySwatches.map((swatch) => {
-                const selected = swatch.id === activeConfig.secondaryFinishId;
-                return (
-                  <button
-                    key={swatch.id}
-                    type="button"
-                    onClick={() =>
-                      updateActiveConfig({ secondaryFinishId: swatch.id })
-                    }
-                    title={swatch.name}
-                    aria-label={`${activeSpec.secondaryFinishLabel}: ${swatch.name}`}
-                    aria-pressed={selected}
-                    className={`relative flex h-8 w-8 cursor-pointer items-center justify-center rounded-full transition-transform duration-150 hover:scale-105 ${
-                      selected
-                        ? isDark
-                          ? "ring-2 ring-stone-100 ring-offset-2 ring-offset-[#1A1C22]"
-                          : "ring-2 ring-stone-900 ring-offset-2 ring-offset-[#FAF8F4]"
-                        : "ring-1 ring-black/15"
-                    }`}
-                    style={{ backgroundColor: swatch.swatchHex }}
-                  >
-                    {selected && (
-                      <Check
-                        className="h-3.5 w-3.5 text-white drop-shadow"
-                        strokeWidth={2.5}
-                      />
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
+              {/* Sofa Back Cushion Style (Smooth / Ribbed / Tufted) */}
+              {activeVariant.supportsSofaBackStyle && (
+                <div>
+                  <span className="text-[11px] font-semibold">Backrest Cushions</span>
+                  <div className={`mt-1.5 grid grid-cols-3 gap-1 rounded-xl border p-1 ${segBgClass}`}>
+                    {SOFA_BACK_LABELS.map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => updateActiveConfig({ sofaBackStyle: opt.id })}
+                        className={`cursor-pointer rounded-lg py-1.5 text-xs font-semibold transition-all ${
+                          activeConfig.sofaBackStyle === opt.id
+                            ? pillActiveClass
+                            : pillIdleClass
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
 
-          {/* Interactive Variant Options: Chaise Orientation, LED Cove Glow, Styling Extras */}
-          <div className={`mt-4 space-y-2 border-t pt-4 ${dividerClass}`}>
-            {activeVariant.supportsChaiseSide && (
-              <div className="flex items-center justify-between gap-2 rounded-2xl border border-current/10 px-3 py-2">
-                <span className="flex items-center gap-2 text-xs font-semibold">
-                  <FlipHorizontal2 className="h-3.5 w-3.5 opacity-75" />
-                  Chaise Side
-                </span>
-                <div className="inline-flex rounded-xl bg-black/8 p-0.5 dark:bg-white/10">
-                  {(["left", "right"] as ChaiseSide[]).map((side) => {
-                    const active = activeConfig.chaiseSide === side;
-                    return (
+              {/* Chaise Side (Left / Right) */}
+              {activeVariant.supportsChaiseSide && (
+                <div className="flex items-center justify-between gap-2">
+                  <span className="flex items-center gap-1.5 text-[11px] font-semibold">
+                    <FlipHorizontal2 className="h-3.5 w-3.5 opacity-75" />
+                    Chaise Orientation
+                  </span>
+                  <div className={`inline-flex gap-1 rounded-xl border p-0.5 ${segBgClass}`}>
+                    {(["left", "right"] as ChaiseSide[]).map((side) => (
                       <button
                         key={side}
                         type="button"
                         onClick={() => updateActiveConfig({ chaiseSide: side })}
                         className={`cursor-pointer rounded-lg px-2.5 py-1 text-[11px] font-semibold capitalize transition-all ${
-                          active ? pillActiveClass : pillIdleClass
+                          activeConfig.chaiseSide === side
+                            ? pillActiveClass
+                            : pillIdleClass
                         }`}
                       >
                         {side}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Dining Table Seat Count (4 / 6 / 8) */}
+              {activeVariant.supportsTableSeats && (
+                <div>
+                  <span className="text-[11px] font-semibold">Dining Capacity</span>
+                  <div className={`mt-1.5 grid grid-cols-3 gap-1 rounded-xl border p-1 ${segBgClass}`}>
+                    {([4, 6, 8] as DiningSeatCount[]).map((seats) => (
+                      <button
+                        key={seats}
+                        type="button"
+                        onClick={() => updateActiveConfig({ tableSeats: seats })}
+                        className={`cursor-pointer rounded-lg py-1.5 text-xs font-semibold transition-all ${
+                          activeConfig.tableSeats === seats
+                            ? pillActiveClass
+                            : pillIdleClass
+                        }`}
+                      >
+                        {seats}-Seat
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Solid Timber Thickness / Bulk */}
+              {activeVariant.supportsTimberProfile && (
+                <div>
+                  <span className="text-[11px] font-semibold">Solid Timber Thickness</span>
+                  <div className={`mt-1.5 grid grid-cols-3 gap-1 rounded-xl border p-1 ${segBgClass}`}>
+                    {TIMBER_BULK_LABELS.map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => updateActiveConfig({ timberProfile: opt.id })}
+                        className={`cursor-pointer rounded-lg py-1.5 text-xs font-semibold transition-all ${
+                          activeConfig.timberProfile === opt.id
+                            ? pillActiveClass
+                            : pillIdleClass
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Dining Chair Backrest Style */}
+              {activeVariant.supportsChairCustom && activeConfig.showExtras && (
+                <div>
+                  <span className="text-[11px] font-semibold">Chair Backrest Design</span>
+                  <div className={`mt-1.5 grid grid-cols-3 gap-1 rounded-xl border p-1 ${segBgClass}`}>
+                    {CHAIR_BACK_LABELS.map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => updateActiveConfig({ chairBackStyle: opt.id })}
+                        className={`cursor-pointer rounded-lg py-1.5 text-xs font-semibold transition-all ${
+                          activeConfig.chairBackStyle === opt.id
+                            ? pillActiveClass
+                            : pillIdleClass
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* 4. Materials, Wood & Metal Hardware Finishes */}
+          <div className={`mt-4 space-y-4 border-t pt-4 ${dividerClass}`}>
+            {/* Primary Finish */}
+            <div>
+              <div className="flex items-baseline justify-between gap-2">
+                <span className="text-[11px] font-semibold tracking-wider uppercase">
+                  {activeSpec.primaryFinishLabel}
+                </span>
+                <span className={`truncate text-xs font-medium ${subtleTextClass}`}>
+                  {primarySwatch.name}
+                </span>
+              </div>
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                {activeSpec.primarySwatches.map((swatch) => {
+                  const selected = swatch.id === activeConfig.primaryFinishId;
+                  const lightSwatch =
+                    swatch.id === "oatmeal-boucle" ||
+                    swatch.id === "champagne-linen" ||
+                    swatch.id === "warm-travertine";
+                  return (
+                    <button
+                      key={swatch.id}
+                      type="button"
+                      onClick={() =>
+                        updateActiveConfig({ primaryFinishId: swatch.id })
+                      }
+                      title={swatch.name}
+                      aria-label={`${activeSpec.primaryFinishLabel}: ${swatch.name}`}
+                      aria-pressed={selected}
+                      className={`relative flex h-8 w-8 cursor-pointer items-center justify-center rounded-full transition-transform duration-150 hover:scale-105 ${
+                        selected
+                          ? isDark
+                            ? "ring-2 ring-stone-100 ring-offset-2 ring-offset-[#1A1C22]"
+                            : "ring-2 ring-stone-900 ring-offset-2 ring-offset-[#FAF8F4]"
+                          : "ring-1 ring-black/15"
+                      }`}
+                      style={{ backgroundColor: swatch.swatchHex }}
+                    >
+                      {selected && (
+                        <Check
+                          className={`h-3.5 w-3.5 ${
+                            lightSwatch ? "text-stone-900" : "text-white"
+                          }`}
+                          strokeWidth={2.5}
+                        />
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Secondary Wood / Base Finish */}
+            <div>
+              <div className="flex items-baseline justify-between gap-2">
+                <span className="text-[11px] font-semibold tracking-wider uppercase">
+                  {activeSpec.secondaryFinishLabel}
+                </span>
+                <span className={`truncate text-xs font-medium ${subtleTextClass}`}>
+                  {secondarySwatch.name}
+                </span>
+              </div>
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                {activeSpec.secondarySwatches.map((swatch) => {
+                  const selected = swatch.id === activeConfig.secondaryFinishId;
+                  return (
+                    <button
+                      key={swatch.id}
+                      type="button"
+                      onClick={() =>
+                        updateActiveConfig({ secondaryFinishId: swatch.id })
+                      }
+                      title={swatch.name}
+                      aria-label={`${activeSpec.secondaryFinishLabel}: ${swatch.name}`}
+                      aria-pressed={selected}
+                      className={`relative flex h-8 w-8 cursor-pointer items-center justify-center rounded-full transition-transform duration-150 hover:scale-105 ${
+                        selected
+                          ? isDark
+                            ? "ring-2 ring-stone-100 ring-offset-2 ring-offset-[#1A1C22]"
+                            : "ring-2 ring-stone-900 ring-offset-2 ring-offset-[#FAF8F4]"
+                          : "ring-1 ring-black/15"
+                      }`}
+                      style={{ backgroundColor: swatch.swatchHex }}
+                    >
+                      {selected && (
+                        <Check
+                          className="h-3.5 w-3.5 text-white drop-shadow"
+                          strokeWidth={2.5}
+                        />
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Chair Upholstery Swatch (Matches Sofa Upholstery!) */}
+            {activeVariant.supportsChairCustom && activeConfig.showExtras && (
+              <div>
+                <div className="flex items-baseline justify-between gap-2">
+                  <span className="text-[11px] font-semibold tracking-wider uppercase">
+                    Chair Upholstery
+                  </span>
+                  <span className={`truncate text-xs font-medium ${subtleTextClass}`}>
+                    {chairSwatch.name}
+                  </span>
+                </div>
+                <div className="mt-2 flex flex-wrap items-center gap-2">
+                  {SOFA_UPHOLSTERY_SWATCHES.map((swatch) => {
+                    const selected = swatch.id === activeConfig.chairCushionId;
+                    const lightSwatch =
+                      swatch.id === "oatmeal-boucle" ||
+                      swatch.id === "champagne-linen";
+                    return (
+                      <button
+                        key={swatch.id}
+                        type="button"
+                        onClick={() =>
+                          updateActiveConfig({ chairCushionId: swatch.id })
+                        }
+                        title={`Chair cushion: ${swatch.name}`}
+                        aria-pressed={selected}
+                        className={`relative flex h-7 w-7 cursor-pointer items-center justify-center rounded-full transition-transform duration-150 hover:scale-105 ${
+                          selected
+                            ? isDark
+                              ? "ring-2 ring-stone-100 ring-offset-2 ring-offset-[#1A1C22]"
+                              : "ring-2 ring-stone-900 ring-offset-2 ring-offset-[#FAF8F4]"
+                            : "ring-1 ring-black/15"
+                        }`}
+                        style={{ backgroundColor: swatch.swatchHex }}
+                      >
+                        {selected && (
+                          <Check
+                            className={`h-3 w-3 ${
+                              lightSwatch ? "text-stone-900" : "text-white"
+                            }`}
+                            strokeWidth={2.5}
+                          />
+                        )}
                       </button>
                     );
                   })}
@@ -802,53 +1043,138 @@ export function FurnitureStudio() {
               </div>
             )}
 
+            {/* Metal Inlay & Hardware Trim */}
+            <div>
+              <div className="flex items-baseline justify-between gap-2">
+                <span className="text-[11px] font-semibold tracking-wider uppercase">
+                  Metal Inlay & Trim
+                </span>
+                <span className={`truncate text-xs font-medium ${subtleTextClass}`}>
+                  {metalSwatch.name}
+                </span>
+              </div>
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                {METAL_HARDWARE_SWATCHES.map((swatch) => {
+                  const selected = swatch.id === activeConfig.metalFinishId;
+                  return (
+                    <button
+                      key={swatch.id}
+                      type="button"
+                      onClick={() =>
+                        updateActiveConfig({ metalFinishId: swatch.id })
+                      }
+                      title={swatch.name}
+                      aria-label={`Metal finish: ${swatch.name}`}
+                      aria-pressed={selected}
+                      className={`relative flex h-7 w-7 cursor-pointer items-center justify-center rounded-full transition-transform duration-150 hover:scale-105 ${
+                        selected
+                          ? isDark
+                            ? "ring-2 ring-stone-100 ring-offset-2 ring-offset-[#1A1C22]"
+                            : "ring-2 ring-stone-900 ring-offset-2 ring-offset-[#FAF8F4]"
+                          : "ring-1 ring-black/15"
+                      }`}
+                      style={{ backgroundColor: swatch.swatchHex }}
+                    >
+                      {selected && (
+                        <Check
+                          className={`h-3 w-3 ${
+                            swatch.id === "brushed-silver"
+                              ? "text-stone-900"
+                              : "text-white"
+                          }`}
+                          strokeWidth={2.5}
+                        />
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+
+          {/* 5. LED Accent & Styling Toggles */}
+          <div className={`mt-4 space-y-2 border-t pt-4 ${dividerClass}`}>
             {activeVariant.supportsLed && (
-              <button
-                type="button"
-                role="switch"
-                aria-checked={activeConfig.ledAccentOn}
-                onClick={() =>
-                  updateActiveConfig({ ledAccentOn: !activeConfig.ledAccentOn })
-                }
-                className={`flex w-full cursor-pointer items-center justify-between gap-3 rounded-2xl border p-2.5 text-left transition-all ${
+              <div
+                className={`rounded-2xl border p-2.5 ${
                   isDark
-                    ? "border-white/10 bg-white/[0.03] hover:bg-white/[0.06]"
-                    : "border-stone-900/10 bg-stone-900/[0.02] hover:bg-stone-900/[0.05]"
+                    ? "border-white/10 bg-white/[0.03]"
+                    : "border-stone-900/10 bg-stone-900/[0.02]"
                 }`}
               >
-                <div className="flex items-center gap-2.5">
-                  <Lightbulb
-                    className={`h-4 w-4 shrink-0 ${
-                      activeConfig.ledAccentOn
-                        ? "text-amber-500"
-                        : subtleTextClass
-                    }`}
-                  />
-                  <div>
-                    <span className="block text-xs font-semibold">
-                      Warm LED Cove Lighting
-                    </span>
-                    <span className={`block text-[11px] ${subtleTextClass}`}>
-                      Backrest & display shelf glow
-                    </span>
-                  </div>
-                </div>
-                <span
-                  className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${
-                    activeConfig.ledAccentOn
-                      ? "bg-amber-500"
-                      : isDark
-                        ? "bg-white/15"
-                        : "bg-stone-300"
-                  }`}
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={activeConfig.ledAccentOn}
+                  onClick={() =>
+                    updateActiveConfig({ ledAccentOn: !activeConfig.ledAccentOn })
+                  }
+                  className="flex w-full cursor-pointer items-center justify-between gap-3 text-left"
                 >
+                  <div className="flex items-center gap-2.5">
+                    <Lightbulb
+                      className={`h-4 w-4 shrink-0 ${
+                        activeConfig.ledAccentOn
+                          ? "text-amber-500"
+                          : subtleTextClass
+                      }`}
+                    />
+                    <div>
+                      <span className="block text-xs font-semibold">
+                        LED Cove Lighting
+                      </span>
+                      <span className={`block text-[11px] ${subtleTextClass}`}>
+                        Backrest, shelves & under-apron glow
+                      </span>
+                    </div>
+                  </div>
                   <span
-                    className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white transition-transform ${
-                      activeConfig.ledAccentOn ? "translate-x-4.5" : "translate-x-1"
+                    className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${
+                      activeConfig.ledAccentOn
+                        ? "bg-amber-500"
+                        : isDark
+                          ? "bg-white/15"
+                          : "bg-stone-300"
                     }`}
-                  />
-                </span>
-              </button>
+                  >
+                    <span
+                      className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white transition-transform ${
+                        activeConfig.ledAccentOn ? "translate-x-4.5" : "translate-x-1"
+                      }`}
+                    />
+                  </span>
+                </button>
+
+                {activeConfig.ledAccentOn && (
+                  <div className="mt-2.5 flex items-center justify-between border-t border-current/8 pt-2">
+                    <span className={`text-[10px] font-medium ${subtleTextClass}`}>
+                      LED Color Warmth
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      {LED_TONE_OPTIONS.map((tone) => {
+                        const active = activeConfig.ledTone === tone.id;
+                        return (
+                          <button
+                            key={tone.id}
+                            type="button"
+                            onClick={() => updateActiveConfig({ ledTone: tone.id })}
+                            title={tone.label}
+                            className={`flex cursor-pointer items-center gap-1 rounded-lg px-2 py-0.5 text-[10px] font-semibold transition-all ${
+                              active ? pillActiveClass : pillIdleClass
+                            }`}
+                          >
+                            <span
+                              className="h-2.5 w-2.5 rounded-full ring-1 ring-black/20"
+                              style={{ backgroundColor: tone.swatchHex }}
+                            />
+                            {tone.label.split(" ")[1] ?? tone.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
             )}
 
             <button
@@ -907,7 +1233,7 @@ export function FurnitureStudio() {
             </button>
           </div>
 
-          {/* Studio Lighting & Brightness Controls inside Inspector (also accessible on mobile/compact screens) */}
+          {/* 6. Studio Brightness & Lighting Controls */}
           <div className={`mt-4 border-t pt-4 ${dividerClass}`}>
             <div className="flex items-center justify-between gap-2">
               <span className="flex items-center gap-1.5 text-[11px] font-semibold tracking-wider uppercase">
@@ -944,7 +1270,7 @@ export function FurnitureStudio() {
               <Sun className={`h-3.5 w-3.5 shrink-0 ${subtleTextClass}`} />
             </div>
 
-            <div className="mt-3 grid grid-cols-3 gap-1.5 lg:hidden">
+            <div className="mt-3 grid grid-cols-3 gap-1.5 xl:hidden">
               {LIGHTING_OPTIONS.map((opt) => {
                 const Icon = opt.icon;
                 const active = lightingPreset === opt.id;

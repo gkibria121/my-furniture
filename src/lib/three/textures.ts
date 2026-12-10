@@ -1,5 +1,10 @@
 import * as THREE from "three";
-import type { MaterialSwatch, TextureKind } from "@/lib/furniture/catalog";
+import {
+  getMetalSwatchById,
+  type MaterialSwatch,
+  type MetalFinishId,
+  type TextureKind,
+} from "@/lib/furniture/catalog";
 
 interface TextureSet {
   map: THREE.CanvasTexture;
@@ -617,11 +622,14 @@ export function createMaterialFromSwatch(
   });
 }
 
-export function createBrassAccentMaterial(): THREE.MeshStandardMaterial {
+export function createBrassAccentMaterial(
+  metalId: MetalFinishId = "champagne-gold"
+): THREE.MeshStandardMaterial {
+  const swatch = getMetalSwatchById(metalId);
   return new THREE.MeshStandardMaterial({
-    color: new THREE.Color("#C7A96D"),
-    roughness: 0.28,
-    metalness: 0.88,
+    color: new THREE.Color(swatch.swatchHex),
+    roughness: swatch.roughness,
+    metalness: swatch.metalness,
   });
 }
 

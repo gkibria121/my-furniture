@@ -14,6 +14,8 @@ import {
 } from "lucide-react";
 import {
   FURNITURE_CATALOG,
+  SOFA_UPHOLSTERY_SWATCHES,
+  getMetalSwatchById,
   getSwatchById,
   getVariantSpec,
 } from "@/lib/furniture/catalog";
@@ -96,6 +98,11 @@ export function ShareConfigModal({
   const secondarySwatch = getSwatchById(
     spec.secondarySwatches,
     studioState.config.secondaryFinishId
+  );
+  const metalSwatch = getMetalSwatchById(studioState.config.metalFinishId);
+  const chairSwatch = getSwatchById(
+    SOFA_UPHOLSTERY_SWATCHES,
+    studioState.config.chairCushionId
   );
 
   const shareUrl = buildShareUrl(studioState, { includeCamera });
@@ -272,11 +279,45 @@ export function ShareConfigModal({
                 />
                 {secondarySwatch.name}
               </span>
+              <span
+                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium ${boxClass}`}
+              >
+                <span
+                  className="h-2.5 w-2.5 rounded-full ring-1 ring-black/20"
+                  style={{ backgroundColor: metalSwatch.swatchHex }}
+                />
+                {metalSwatch.name}
+              </span>
+              {variant.supportsSofaBays && (
+                <span
+                  className={`inline-flex items-center rounded-full border px-2.5 py-1 text-[11px] font-medium capitalize ${boxClass}`}
+                >
+                  {studioState.config.sofaBays}-Bay · {studioState.config.sofaBackStyle} Back
+                </span>
+              )}
               {variant.supportsChaiseSide && (
                 <span
                   className={`inline-flex items-center rounded-full border px-2.5 py-1 text-[11px] font-medium capitalize ${boxClass}`}
                 >
                   {studioState.config.chaiseSide} Chaise
+                </span>
+              )}
+              {variant.supportsTableSeats && (
+                <span
+                  className={`inline-flex items-center rounded-full border px-2.5 py-1 text-[11px] font-medium capitalize ${boxClass}`}
+                >
+                  {studioState.config.tableSeats}-Seat · {studioState.config.timberProfile} Timber
+                </span>
+              )}
+              {variant.supportsChairCustom && studioState.config.showExtras && (
+                <span
+                  className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium ${boxClass}`}
+                >
+                  <span
+                    className="h-2.5 w-2.5 rounded-full ring-1 ring-black/20"
+                    style={{ backgroundColor: chairSwatch.swatchHex }}
+                  />
+                  {studioState.config.chairBackStyle.replace("-", " ")}
                 </span>
               )}
               {variant.supportsLed && (

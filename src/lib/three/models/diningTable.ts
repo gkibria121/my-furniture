@@ -450,7 +450,7 @@ export function buildDiningTableModel(config: FurnitureConfig): THREE.Group {
     withPlanks: false,
     repeat: [1.4, 1.4],
   });
-  const brassMat = createBrassAccentMaterial();
+  const brassMat = createBrassAccentMaterial(config.metalFinishId);
 
   // ------------------------------------------------------------
   // 1. Swiss-Chamfered Sculpted Tabletop
