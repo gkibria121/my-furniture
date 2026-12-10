@@ -18,10 +18,20 @@ export interface ShareableStudioState {
   furnitureId: FurnitureId;
   config: FurnitureConfig;
   lightingPreset: LightingPresetId;
+  brightness: number;
   autoRotate: boolean;
   showDimensions: boolean;
   cameraPreset: CameraPresetId;
   cameraPose: CameraPose | null;
+}
+
+export const DEFAULT_BRIGHTNESS = 0.8;
+export const MIN_BRIGHTNESS = 0.35;
+export const MAX_BRIGHTNESS = 1.4;
+
+export function clampBrightness(value: number): number {
+  if (!Number.isFinite(value)) return DEFAULT_BRIGHTNESS;
+  return Math.round(Math.max(MIN_BRIGHTNESS, Math.min(MAX_BRIGHTNESS, value)) * 100) / 100;
 }
 
 const VALID_FURNITURE_IDS: FurnitureId[] = ["sofa", "dining-table"];
@@ -86,6 +96,7 @@ export function getDefaultStudioState(): ShareableStudioState {
     furnitureId: "sofa",
     config: { ...FURNITURE_CATALOG.sofa.defaultConfig },
     lightingPreset: "daylight",
+    brightness: DEFAULT_BRIGHTNESS,
     autoRotate: false,
     showDimensions: false,
     cameraPreset: "hero",
@@ -105,6 +116,7 @@ function normalizeRawConfig(raw: {
   led?: string | boolean | null;
   chaise?: string | null;
   light?: string | null;
+  b?: string | number | null;
   specs?: string | boolean | null;
   spin?: string | boolean | null;
   view?: string | null;
@@ -147,6 +159,13 @@ function normalizeRawConfig(raw: {
     raw.light && VALID_LIGHTING.includes(raw.light as LightingPresetId)
       ? (raw.light as LightingPresetId)
       : "daylight";
+
+  const brightness =
+    typeof raw.b === "number"
+      ? clampBrightness(raw.b)
+      : typeof raw.b === "string" && raw.b.trim() !== ""
+        ? clampBrightness(Number(raw.b))
+        : DEFAULT_BRIGHTNESS;
 
   const showDimensions =
     typeof raw.specs === "boolean"
@@ -192,6 +211,7 @@ function normalizeRawConfig(raw: {
       chaiseSide,
     },
     lightingPreset,
+    brightness,
     autoRotate,
     showDimensions,
     cameraPreset,
@@ -225,6 +245,9 @@ export function buildShareSearchParams(
 
   if (state.lightingPreset !== "daylight") {
     params.set("light", state.lightingPreset);
+  }
+  if (Math.abs(state.brightness - DEFAULT_BRIGHTNESS) > 0.005) {
+    params.set("b", String(round2(state.brightness)));
   }
   if (state.showDimensions) {
     params.set("specs", "1");
@@ -277,6 +300,7 @@ export function parseShareSearchParams(
     led: params.get("led"),
     chaise: params.get("chaise"),
     light: params.get("light"),
+    b: params.get("b"),
     specs: params.get("specs"),
     spin: params.get("spin"),
     view: params.get("view"),
@@ -302,6 +326,7 @@ export function serializeShareConfigJson(
     ...(variant.supportsLed ? { ledAccentOn: state.config.ledAccentOn } : {}),
     ...(variant.supportsChaiseSide ? { chaiseSide: state.config.chaiseSide } : {}),
     lighting: state.lightingPreset,
+    brightness: round2(state.brightness),
     showDimensions: state.showDimensions,
     autoRotate: state.autoRotate,
     cameraPreset: state.cameraPreset,
@@ -391,6 +416,12 @@ export function parseSharedInput(
             ? parsed.lighting
             : typeof parsed.light === "string"
               ? parsed.light
+              : null,
+        b:
+          typeof parsed.brightness === "number"
+            ? parsed.brightness
+            : typeof parsed.b === "number" || typeof parsed.b === "string"
+              ? parsed.b
               : null,
         specs:
           typeof parsed.showDimensions === "boolean"

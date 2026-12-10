@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import {
   Camera,
   Check,
@@ -12,8 +13,10 @@ import {
   RotateCcw,
   RotateCw,
   Ruler,
+  Share2,
   Sparkles,
   Sun,
+  SunDim,
   Sunset,
 } from "lucide-react";
 import {
@@ -28,7 +31,21 @@ import {
   type FurnitureVariantId,
   type LightingPresetId,
 } from "@/lib/furniture/catalog";
-import { FurnitureViewport } from "@/components/FurnitureViewport";
+import {
+  buildShareSearchParams,
+  DEFAULT_BRIGHTNESS,
+  getDefaultStudioState,
+  MAX_BRIGHTNESS,
+  MIN_BRIGHTNESS,
+  parseShareSearchParams,
+  type CameraPose,
+  type ShareableStudioState,
+} from "@/lib/furniture/shareConfig";
+import {
+  FurnitureViewport,
+  type FurnitureViewportHandle,
+} from "@/components/FurnitureViewport";
+import { ShareConfigModal } from "@/components/ShareConfigModal";
 
 function SofaSilhouetteIcon({ className }: { className?: string }) {
   return (
@@ -81,18 +98,60 @@ const LIGHTING_OPTIONS: Array<{
 ];
 
 export function FurnitureStudio() {
-  const [selectedId, setSelectedId] = useState<FurnitureId>("sofa");
-  const [configs, setConfigs] = useState<Record<FurnitureId, FurnitureConfig>>({
-    sofa: { ...FURNITURE_CATALOG.sofa.defaultConfig },
-    "dining-table": { ...FURNITURE_CATALOG["dining-table"].defaultConfig },
+  const searchParams = useSearchParams();
+  const viewportRef = useRef<FurnitureViewportHandle | null>(null);
+
+  // Hydrate initial state synchronously from URL query string when opening a shared link
+  const [initialState] = useState<ShareableStudioState>(() => {
+    const hasParams =
+      searchParams.has("item") ||
+      searchParams.has("v") ||
+      searchParams.has("p") ||
+      searchParams.has("light") ||
+      searchParams.has("b") ||
+      searchParams.has("cam");
+    return hasParams
+      ? parseShareSearchParams(searchParams)
+      : getDefaultStudioState();
   });
-  const [cameraPreset, setCameraPreset] = useState<CameraPresetId>("hero");
+
+  const [selectedId, setSelectedId] = useState<FurnitureId>(
+    initialState.furnitureId
+  );
+  const [configs, setConfigs] = useState<Record<FurnitureId, FurnitureConfig>>(
+    () => ({
+      sofa:
+        initialState.furnitureId === "sofa"
+          ? { ...initialState.config }
+          : { ...FURNITURE_CATALOG.sofa.defaultConfig },
+      "dining-table":
+        initialState.furnitureId === "dining-table"
+          ? { ...initialState.config }
+          : { ...FURNITURE_CATALOG["dining-table"].defaultConfig },
+    })
+  );
+  const [cameraPreset, setCameraPreset] = useState<CameraPresetId>(
+    initialState.cameraPreset
+  );
   const [cameraResetNonce, setCameraResetNonce] = useState(0);
-  const [lightingPreset, setLightingPreset] =
-    useState<LightingPresetId>("daylight");
-  const [autoRotate, setAutoRotate] = useState(false);
-  const [showDimensions, setShowDimensions] = useState(false);
+  const [liveCameraPose, setLiveCameraPose] = useState<CameraPose | null>(
+    initialState.cameraPose
+  );
+  const [customCameraPose, setCustomCameraPose] = useState<CameraPose | null>(
+    null
+  );
+  const [customCameraNonce, setCustomCameraNonce] = useState(0);
+  const [lightingPreset, setLightingPreset] = useState<LightingPresetId>(
+    initialState.lightingPreset
+  );
+  const [brightness, setBrightness] = useState<number>(initialState.brightness);
+  const [autoRotate, setAutoRotate] = useState(initialState.autoRotate);
+  const [showDimensions, setShowDimensions] = useState(
+    initialState.showDimensions
+  );
   const [inspectorOpen, setInspectorOpen] = useState(true);
+  const [shareModalOpen, setShareModalOpen] = useState(false);
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   const activeSpec = FURNITURE_CATALOG[selectedId];
   const activeConfig = configs[selectedId];
@@ -106,11 +165,57 @@ export function FurnitureStudio() {
     activeConfig.secondaryFinishId
   );
 
-  const isDark = lightingPreset === "evening";
+  const isDark = lightingPreset === "evening" || brightness <= 0.52;
+
+  const showToast = useCallback((msg: string) => {
+    setToastMessage(msg);
+    window.setTimeout(() => {
+      setToastMessage((prev) => (prev === msg ? null : prev));
+    }, 2600);
+  }, []);
+
+  const currentShareState: ShareableStudioState = useMemo(
+    () => ({
+      furnitureId: selectedId,
+      config: activeConfig,
+      lightingPreset,
+      brightness,
+      autoRotate,
+      showDimensions,
+      cameraPreset,
+      cameraPose: liveCameraPose,
+    }),
+    [
+      selectedId,
+      activeConfig,
+      lightingPreset,
+      brightness,
+      autoRotate,
+      showDimensions,
+      cameraPreset,
+      liveCameraPose,
+    ]
+  );
+
+  // Continuously keep the browser URL in sync with what the user sees & changes
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = buildShareSearchParams(currentShareState, {
+      includeCamera: Boolean(currentShareState.cameraPose),
+    });
+    const nextSearch = params.toString();
+    const nextUrl = nextSearch
+      ? `${window.location.pathname}?${nextSearch}`
+      : window.location.pathname;
+    if (window.location.pathname + window.location.search !== nextUrl) {
+      window.history.replaceState(null, "", nextUrl);
+    }
+  }, [currentShareState]);
 
   const handleSelectFurniture = useCallback((id: FurnitureId) => {
     setSelectedId(id);
     setCameraPreset("hero");
+    setLiveCameraPose(null);
     setCameraResetNonce((n) => n + 1);
   }, []);
 
@@ -128,6 +233,7 @@ export function FurnitureStudio() {
         },
       }));
       setCameraPreset("hero");
+      setLiveCameraPose(null);
       setCameraResetNonce((n) => n + 1);
     },
     [selectedId]
@@ -135,16 +241,21 @@ export function FurnitureStudio() {
 
   const handleSelectCameraPreset = useCallback((preset: CameraPresetId) => {
     setCameraPreset(preset);
+    setLiveCameraPose(null);
     setCameraResetNonce((n) => n + 1);
   }, []);
 
   const handleResetView = useCallback(() => {
     setCameraPreset("hero");
+    setLiveCameraPose(null);
     setCameraResetNonce((n) => n + 1);
   }, []);
 
   const updateActiveConfig = useCallback(
     (patch: Partial<FurnitureConfig>) => {
+      if (patch.chaiseSide) {
+        setLiveCameraPose(null);
+      }
       setConfigs((prev) => ({
         ...prev,
         [selectedId]: {
@@ -156,10 +267,50 @@ export function FurnitureStudio() {
     [selectedId]
   );
 
+  const handleOpenShareModal = useCallback(() => {
+    // Capture the exact current camera coordinates right as Share is clicked
+    const exactPose = viewportRef.current?.getCameraPose();
+    if (exactPose) {
+      setLiveCameraPose(exactPose);
+    }
+    setShareModalOpen(true);
+  }, []);
+
+  const handleImportState = useCallback(
+    (imported: ShareableStudioState) => {
+      setSelectedId(imported.furnitureId);
+      setConfigs((prev) => ({
+        ...prev,
+        [imported.furnitureId]: { ...imported.config },
+      }));
+      setLightingPreset(imported.lightingPreset);
+      setBrightness(imported.brightness);
+      setAutoRotate(imported.autoRotate);
+      setShowDimensions(imported.showDimensions);
+      setCameraPreset(imported.cameraPreset);
+
+      if (imported.cameraPose) {
+        setLiveCameraPose(imported.cameraPose);
+        setCustomCameraPose(imported.cameraPose);
+        setCustomCameraNonce((n) => n + 1);
+      } else {
+        setLiveCameraPose(null);
+        setCameraResetNonce((n) => n + 1);
+      }
+      showToast("Loaded shared 3D configuration");
+    },
+    [showToast]
+  );
+
+  const handleCaptureSnapshot = useCallback(() => {
+    return viewportRef.current?.captureSnapshotDataUrl() ?? null;
+  }, []);
+
   // Keyboard shortcuts for fast studio navigation
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (
+        shareModalOpen ||
         e.target instanceof HTMLInputElement ||
         e.target instanceof HTMLTextAreaElement
       ) {
@@ -172,7 +323,7 @@ export function FurnitureStudio() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [handleSelectFurniture, handleResetView]);
+  }, [shareModalOpen, handleSelectFurniture, handleResetView]);
 
   const surfaceClass = isDark
     ? "bg-[#1A1C22]/82 border-white/12 text-stone-100 shadow-[0_12px_40px_rgba(0,0,0,0.48)]"
@@ -192,15 +343,33 @@ export function FurnitureStudio() {
       {/* Full-Bleed Interactive 3D Three.js Stage */}
       <div className="absolute inset-0">
         <FurnitureViewport
+          viewportRef={viewportRef}
           furnitureId={selectedId}
           config={activeConfig}
           cameraPreset={cameraPreset}
           cameraResetNonce={cameraResetNonce}
+          initialCameraPose={initialState.cameraPose}
+          customCameraPose={customCameraPose}
+          customCameraNonce={customCameraNonce}
           lightingPreset={lightingPreset}
+          brightness={brightness}
           autoRotate={autoRotate}
           showDimensions={showDimensions}
+          onCameraPoseChange={setLiveCameraPose}
         />
       </div>
+
+      {/* Subtle Floating Toast Feedback */}
+      {toastMessage && (
+        <div className="pointer-events-none fixed top-20 left-1/2 z-40 -translate-x-1/2">
+          <div
+            className={`inline-flex items-center gap-2 rounded-full border px-4 py-2 text-xs font-semibold backdrop-blur-xl ${surfaceClass}`}
+          >
+            <Check className="h-3.5 w-3.5 text-emerald-500" />
+            <span>{toastMessage}</span>
+          </div>
+        </div>
+      )}
 
       {/* Top Navigation Overlay */}
       <header className="pointer-events-none fixed inset-x-0 top-0 z-20 flex flex-wrap items-start justify-between gap-3 p-4 sm:p-6">
@@ -278,12 +447,40 @@ export function FurnitureStudio() {
           </nav>
         </div>
 
-        {/* Right: Lighting Environment & Quick Studio Controls */}
-        <div className="pointer-events-auto flex items-center gap-2">
+        {/* Right: Lighting Environment, Brightness Controller, Studio Utilities & Share Button */}
+        <div className="pointer-events-auto flex flex-wrap items-center justify-end gap-2">
+          {/* Real-Time Studio Brightness Slider */}
+          <div
+            className={`hidden items-center gap-2 rounded-2xl border px-3 py-2 backdrop-blur-xl transition-colors duration-300 sm:inline-flex ${surfaceClass}`}
+            title="Adjust studio lighting & backdrop brightness"
+          >
+            <button
+              type="button"
+              onClick={() => setBrightness(DEFAULT_BRIGHTNESS)}
+              title={`Reset brightness to ${Math.round(DEFAULT_BRIGHTNESS * 100)}%`}
+              className={`cursor-pointer transition-opacity hover:opacity-100 ${subtleTextClass}`}
+            >
+              <SunDim className="h-4 w-4" />
+            </button>
+            <input
+              type="range"
+              aria-label="Studio brightness"
+              min={MIN_BRIGHTNESS}
+              max={MAX_BRIGHTNESS}
+              step={0.02}
+              value={brightness}
+              onChange={(e) => setBrightness(Number(e.target.value))}
+              className="h-1.5 w-22 cursor-pointer appearance-none rounded-full bg-current/20 accent-amber-600 dark:accent-amber-400"
+            />
+            <span className="w-9 text-right text-[11px] font-semibold tabular-nums">
+              {Math.round(brightness * 100)}%
+            </span>
+          </div>
+
           <div
             role="group"
             aria-label="Studio lighting environment"
-            className={`hidden items-center gap-1 rounded-2xl border p-1.5 backdrop-blur-xl transition-colors duration-300 md:inline-flex ${surfaceClass}`}
+            className={`hidden items-center gap-1 rounded-2xl border p-1.5 backdrop-blur-xl transition-colors duration-300 lg:inline-flex ${surfaceClass}`}
           >
             {LIGHTING_OPTIONS.map((opt) => {
               const Icon = opt.icon;
@@ -322,7 +519,7 @@ export function FurnitureStudio() {
                 className={`h-3.5 w-3.5 ${autoRotate ? "animate-spin" : ""}`}
                 style={autoRotate ? { animationDuration: "5s" } : undefined}
               />
-              <span className="hidden lg:inline">Spin</span>
+              <span className="hidden xl:inline">Spin</span>
             </button>
 
             <button
@@ -335,7 +532,7 @@ export function FurnitureStudio() {
               }`}
             >
               <Ruler className="h-3.5 w-3.5" />
-              <span className="hidden lg:inline">Specs</span>
+              <span className="hidden xl:inline">Specs</span>
             </button>
 
             <button
@@ -345,6 +542,17 @@ export function FurnitureStudio() {
               className={`flex cursor-pointer items-center rounded-xl p-1.5 transition-all ${pillIdleClass}`}
             >
               <RotateCcw className="h-3.5 w-3.5" />
+            </button>
+
+            {/* Primary Share Config & View Button */}
+            <button
+              type="button"
+              onClick={handleOpenShareModal}
+              title="Share link, JSON config, or 3D snapshot"
+              className={`flex cursor-pointer items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition-all ${pillActiveClass}`}
+            >
+              <Share2 className="h-3.5 w-3.5" />
+              <span>Share</span>
             </button>
 
             <button
@@ -699,12 +907,44 @@ export function FurnitureStudio() {
             </button>
           </div>
 
-          {/* Mobile Lighting Switcher */}
-          <div className={`mt-4 border-t pt-4 md:hidden ${dividerClass}`}>
-            <span className="text-[11px] font-semibold tracking-wider uppercase">
-              Studio Lighting
-            </span>
-            <div className="mt-2 grid grid-cols-3 gap-1.5">
+          {/* Studio Lighting & Brightness Controls inside Inspector (also accessible on mobile/compact screens) */}
+          <div className={`mt-4 border-t pt-4 ${dividerClass}`}>
+            <div className="flex items-center justify-between gap-2">
+              <span className="flex items-center gap-1.5 text-[11px] font-semibold tracking-wider uppercase">
+                <SunDim className="h-3.5 w-3.5 opacity-80" />
+                Brightness
+              </span>
+              <div className="flex items-center gap-2">
+                <span className="text-xs font-semibold tabular-nums">
+                  {Math.round(brightness * 100)}%
+                </span>
+                {Math.abs(brightness - DEFAULT_BRIGHTNESS) > 0.01 && (
+                  <button
+                    type="button"
+                    onClick={() => setBrightness(DEFAULT_BRIGHTNESS)}
+                    className={`cursor-pointer text-[10px] font-medium underline underline-offset-2 ${subtleTextClass}`}
+                  >
+                    Reset
+                  </button>
+                )}
+              </div>
+            </div>
+            <div className="mt-2 flex items-center gap-2.5">
+              <SunDim className={`h-3.5 w-3.5 shrink-0 ${subtleTextClass}`} />
+              <input
+                type="range"
+                aria-label="Scene brightness slider"
+                min={MIN_BRIGHTNESS}
+                max={MAX_BRIGHTNESS}
+                step={0.02}
+                value={brightness}
+                onChange={(e) => setBrightness(Number(e.target.value))}
+                className="h-1.5 w-full cursor-pointer appearance-none rounded-full bg-current/20 accent-amber-600 dark:accent-amber-400"
+              />
+              <Sun className={`h-3.5 w-3.5 shrink-0 ${subtleTextClass}`} />
+            </div>
+
+            <div className="mt-3 grid grid-cols-3 gap-1.5 lg:hidden">
               {LIGHTING_OPTIONS.map((opt) => {
                 const Icon = opt.icon;
                 const active = lightingPreset === opt.id;
@@ -713,7 +953,7 @@ export function FurnitureStudio() {
                     key={opt.id}
                     type="button"
                     onClick={() => setLightingPreset(opt.id)}
-                    className={`flex cursor-pointer items-center justify-center gap-1.5 rounded-xl px-2 py-2 text-xs font-medium transition-all ${
+                    className={`flex cursor-pointer items-center justify-center gap-1.5 rounded-xl px-2 py-1.5 text-xs font-medium transition-all ${
                       active ? pillActiveClass : pillIdleClass
                     }`}
                   >
@@ -741,7 +981,7 @@ export function FurnitureStudio() {
             <span>View</span>
           </span>
           {activeVariant.cameraPresets.map((preset) => {
-            const active = cameraPreset === preset.id;
+            const active = cameraPreset === preset.id && !liveCameraPose;
             return (
               <button
                 key={preset.id}
@@ -763,9 +1003,19 @@ export function FurnitureStudio() {
             isDark ? "text-stone-400/80" : "text-stone-600/80"
           }`}
         >
-          Drag to orbit · Scroll to zoom · Right-drag to pan · Keys 1 / 2 to switch piece
+          Drag to orbit · Scroll to zoom · Right-drag to pan · URL auto-updates for sharing
         </p>
       </footer>
+
+      {/* Share & Load Configuration Modal */}
+      <ShareConfigModal
+        open={shareModalOpen}
+        isDark={isDark}
+        studioState={currentShareState}
+        onClose={() => setShareModalOpen(false)}
+        onImportState={handleImportState}
+        onCaptureSnapshot={handleCaptureSnapshot}
+      />
     </main>
   );
 }

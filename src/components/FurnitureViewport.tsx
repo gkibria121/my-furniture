@@ -39,66 +39,75 @@ interface LightingPalette {
 
 const LIGHTING_PALETTES: Record<LightingPresetId, LightingPalette> = {
   daylight: {
-    background: "#F3EFE8",
-    floor: "#EEE9E0",
-    ring: "#B9AEA0",
-    ringOpacity: 0.38,
-    shadowOpacity: 0.24,
-    exposure: 1.06,
-    envIntensity: 0.68,
-    hemiSky: "#FFFDF8",
-    hemiGround: "#D6CBB9",
-    hemiIntensity: 0.86,
-    keyColor: "#FFF6E8",
-    keyIntensity: 2.1,
+    background: "#D8D2C8",
+    floor: "#CFC8BC",
+    ring: "#9E9384",
+    ringOpacity: 0.4,
+    shadowOpacity: 0.34,
+    exposure: 0.94,
+    envIntensity: 0.44,
+    hemiSky: "#F5F1E8",
+    hemiGround: "#A99B88",
+    hemiIntensity: 0.48,
+    keyColor: "#FFF2DF",
+    keyIntensity: 1.42,
     keyPosition: [4.4, 6.2, 4.2],
-    rimColor: "#E4EEFF",
-    rimIntensity: 0.9,
+    rimColor: "#D6E2F5",
+    rimIntensity: 0.52,
     rimPosition: [-4.2, 3.2, -3.8],
-    fillColor: "#F6EFE6",
-    fillIntensity: 0.58,
+    fillColor: "#ECE3D6",
+    fillIntensity: 0.3,
   },
   golden: {
-    background: "#EDE2D3",
-    floor: "#E6D8C5",
-    ring: "#B39B7E",
-    ringOpacity: 0.42,
-    shadowOpacity: 0.3,
-    exposure: 1.03,
-    envIntensity: 0.56,
-    hemiSky: "#FFE8C8",
-    hemiGround: "#B39272",
-    hemiIntensity: 0.72,
-    keyColor: "#FFCC8C",
-    keyIntensity: 2.55,
+    background: "#CFC1AE",
+    floor: "#C4B49F",
+    ring: "#998268",
+    ringOpacity: 0.44,
+    shadowOpacity: 0.38,
+    exposure: 0.92,
+    envIntensity: 0.4,
+    hemiSky: "#F8DEC0",
+    hemiGround: "#8E7258",
+    hemiIntensity: 0.44,
+    keyColor: "#FFC57E",
+    keyIntensity: 1.75,
     keyPosition: [5.6, 3.8, 3.2],
-    rimColor: "#C8D5F0",
-    rimIntensity: 0.78,
+    rimColor: "#B7C6E3",
+    rimIntensity: 0.5,
     rimPosition: [-4.4, 2.8, -3.6],
-    fillColor: "#F7D9B4",
-    fillIntensity: 0.44,
+    fillColor: "#EBCAA2",
+    fillIntensity: 0.26,
   },
   evening: {
-    background: "#16181D",
-    floor: "#1B1E24",
-    ring: "#636873",
-    ringOpacity: 0.32,
-    shadowOpacity: 0.48,
-    exposure: 1.06,
-    envIntensity: 0.36,
-    hemiSky: "#8DA4C7",
-    hemiGround: "#211E1A",
-    hemiIntensity: 0.5,
-    keyColor: "#FFECDA",
-    keyIntensity: 2.25,
+    background: "#14161B",
+    floor: "#191C22",
+    ring: "#5A606B",
+    ringOpacity: 0.34,
+    shadowOpacity: 0.5,
+    exposure: 0.96,
+    envIntensity: 0.3,
+    hemiSky: "#7D93B5",
+    hemiGround: "#1C1915",
+    hemiIntensity: 0.42,
+    keyColor: "#FFE6C9",
+    keyIntensity: 1.8,
     keyPosition: [3.8, 5.8, 3.8],
     rimColor: "#D9B382",
-    rimIntensity: 1.45,
+    rimIntensity: 1.25,
     rimPosition: [-3.8, 3.0, -4.0],
-    fillColor: "#7890B5",
-    fillIntensity: 0.45,
+    fillColor: "#6B82A6",
+    fillIntensity: 0.34,
   },
 };
+
+function scaleColorLuminance(hex: string, factor: number): THREE.Color {
+  const col = new THREE.Color(hex);
+  const hsl = { h: 0, s: 0, l: 0 };
+  col.getHSL(hsl);
+  const nextL = Math.max(0.05, Math.min(0.92, hsl.l * factor));
+  col.setHSL(hsl.h, hsl.s, nextL);
+  return col;
+}
 
 export interface FurnitureViewportHandle {
   getCameraPose: () => CameraPose | null;
@@ -115,6 +124,7 @@ export interface FurnitureViewportProps {
   customCameraPose?: CameraPose | null;
   customCameraNonce?: number;
   lightingPreset: LightingPresetId;
+  brightness: number;
   autoRotate: boolean;
   showDimensions: boolean;
   onCameraPoseChange?: (pose: CameraPose) => void;
@@ -177,6 +187,7 @@ export function FurnitureViewport({
   customCameraPose = null,
   customCameraNonce = 0,
   lightingPreset,
+  brightness,
   autoRotate,
   showDimensions,
   onCameraPoseChange,
@@ -555,27 +566,39 @@ export function FurnitureViewport({
         widthCm: dims.width,
         depthCm: dims.depth,
         heightCm: dims.height,
-        darkMode: lightingPreset === "evening",
+        darkMode: lightingPreset === "evening" || brightness <= 0.52,
       });
       handles.dimsSlot.add(overlay);
     }
-  }, [variantSpec, showDimensions, lightingPreset]);
+  }, [variantSpec, showDimensions, lightingPreset, brightness]);
 
-  // 4. Apply Studio Lighting Environment Mood
+  // 4. Apply Studio Lighting Environment Mood + Real-Time Brightness Controller
   useEffect(() => {
     const handles = handlesRef.current;
     if (!handles) return;
 
     const palette = LIGHTING_PALETTES[lightingPreset];
-    handles.scene.background = new THREE.Color(palette.background);
+    // Scale scene backdrop, lights, environment, and exposure smoothly together
+    // so lowering brightness genuinely calms bright studio walls & highlights
+    const bgScale =
+      lightingPreset === "evening"
+        ? 0.75 + brightness * 0.3
+        : 0.42 + brightness * 0.65;
+    const bgColor = scaleColorLuminance(palette.background, bgScale);
+    const floorColor = scaleColorLuminance(palette.floor, bgScale);
+
+    handles.scene.background = bgColor;
     if (handles.scene.fog instanceof THREE.Fog) {
-      handles.scene.fog.color.set(palette.background);
+      handles.scene.fog.color.copy(bgColor);
     }
-    handles.scene.environmentIntensity = palette.envIntensity;
-    handles.renderer.toneMappingExposure = palette.exposure;
+
+    const lightScale = 0.25 + brightness * 0.85;
+    handles.scene.environmentIntensity = palette.envIntensity * lightScale;
+    handles.renderer.toneMappingExposure =
+      palette.exposure * (0.45 + brightness * 0.65);
 
     const floorMat = handles.floorMesh.material as THREE.MeshStandardMaterial;
-    floorMat.color.set(palette.floor);
+    floorMat.color.copy(floorColor);
 
     const shadowMat = handles.shadowFloor.material as THREE.ShadowMaterial;
     shadowMat.opacity = palette.shadowOpacity;
@@ -586,19 +609,19 @@ export function FurnitureViewport({
 
     handles.hemiLight.color.set(palette.hemiSky);
     handles.hemiLight.groundColor.set(palette.hemiGround);
-    handles.hemiLight.intensity = palette.hemiIntensity;
+    handles.hemiLight.intensity = palette.hemiIntensity * lightScale;
 
     handles.keyLight.color.set(palette.keyColor);
-    handles.keyLight.intensity = palette.keyIntensity;
+    handles.keyLight.intensity = palette.keyIntensity * lightScale;
     handles.keyLight.position.set(...palette.keyPosition);
 
     handles.rimLight.color.set(palette.rimColor);
-    handles.rimLight.intensity = palette.rimIntensity;
+    handles.rimLight.intensity = palette.rimIntensity * lightScale;
     handles.rimLight.position.set(...palette.rimPosition);
 
     handles.fillLight.color.set(palette.fillColor);
-    handles.fillLight.intensity = palette.fillIntensity;
-  }, [lightingPreset]);
+    handles.fillLight.intensity = palette.fillIntensity * lightScale;
+  }, [lightingPreset, brightness]);
 
   // 5. Smoothly animate camera on preset / variant / reset changes (skipping initial shared-link mount)
   useEffect(() => {

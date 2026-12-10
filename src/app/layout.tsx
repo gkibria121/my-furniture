@@ -26,7 +26,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       lang="en"
       className={`${displaySerif.variable} ${uiSans.variable} h-full antialiased`}
     >
-      <body className="h-full overflow-hidden bg-[#F3EFE8] font-sans text-stone-900 selection:bg-stone-900 selection:text-stone-50">
+      <body className="h-full overflow-hidden bg-[#D8D2C8] font-sans text-stone-900 selection:bg-stone-900 selection:text-stone-50">
         {children}
       </body>
     </html>
