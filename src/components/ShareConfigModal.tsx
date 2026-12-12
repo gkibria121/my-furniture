@@ -7,6 +7,8 @@ import {
   Code2,
   Copy,
   Download,
+  FileArchive,
+  FileText,
   Import,
   Link2,
   Share2,
@@ -26,6 +28,7 @@ import {
   serializeShareConfigJson,
   type ShareableStudioState,
 } from "@/lib/furniture/shareConfig";
+import type { ExportBundleProgress } from "@/lib/furniture/exportBundle";
 
 export interface ShareConfigModalProps {
   open: boolean;
@@ -34,6 +37,10 @@ export interface ShareConfigModalProps {
   onClose: () => void;
   onImportState: (state: ShareableStudioState) => void;
   onCaptureSnapshot: () => string | null;
+  onExportZip: () => Promise<void>;
+  onExportPdf: () => Promise<void>;
+  exportingKind: "zip" | "pdf" | null;
+  exportProgress: ExportBundleProgress | null;
 }
 
 async function copyTextSafe(text: string): Promise<boolean> {
@@ -68,6 +75,10 @@ export function ShareConfigModal({
   onClose,
   onImportState,
   onCaptureSnapshot,
+  onExportZip,
+  onExportPdf,
+  exportingKind,
+  exportProgress,
 }: ShareConfigModalProps) {
   const [activeTab, setActiveTab] = useState<"share" | "import">("share");
   const [includeCamera, setIncludeCamera] = useState(true);
@@ -422,8 +433,93 @@ export function ShareConfigModal({
               </div>
             </div>
 
+            {/* Multi-View Architectural Export Pack (ZIP + PDF) */}
+            <div className={`rounded-2xl border p-3.5 ${boxClass}`}>
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <p className="text-xs font-semibold">
+                    All-View Architectural Pack
+                  </p>
+                  <p className={`mt-0.5 text-[11px] ${subtleClass}`}>
+                    Priority Front, Back, Left &amp; Right sides + 3/4, Top, Detail PNGs &amp; PDF spec sheet
+                  </p>
+                </div>
+              </div>
+
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  aria-disabled={exportingKind !== null}
+                  aria-busy={exportingKind === "zip"}
+                  onClick={() => {
+                    if (exportingKind !== null) return;
+                    void onExportZip();
+                  }}
+                  className={`inline-flex cursor-pointer items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold transition-all ${primaryBtnClass} ${
+                    exportingKind !== null ? "opacity-75" : ""
+                  }`}
+                >
+                  {exportingKind === "zip" ? (
+                    <progress
+                      aria-label="Exporting ZIP archive"
+                      className="export-progress-spinner shrink-0"
+                    />
+                  ) : (
+                    <FileArchive className="h-3.5 w-3.5" aria-hidden="true" />
+                  )}
+                  <span>
+                    {exportingKind === "zip"
+                      ? "Exporting ZIP…"
+                      : "Export ZIP (Views + PDF)"}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  aria-disabled={exportingKind !== null}
+                  aria-busy={exportingKind === "pdf"}
+                  onClick={() => {
+                    if (exportingKind !== null) return;
+                    void onExportPdf();
+                  }}
+                  className={`inline-flex cursor-pointer items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-medium transition-all ${secondaryBtnClass} ${
+                    exportingKind !== null ? "opacity-75" : ""
+                  }`}
+                >
+                  {exportingKind === "pdf" ? (
+                    <progress
+                      aria-label="Generating PDF specification"
+                      className="export-progress-spinner shrink-0"
+                    />
+                  ) : (
+                    <FileText className="h-3.5 w-3.5" aria-hidden="true" />
+                  )}
+                  <span>
+                    {exportingKind === "pdf" ? "Building PDF…" : "Save PDF Only"}
+                  </span>
+                </button>
+              </div>
+
+              {exportingKind !== null && exportProgress && (
+                <div className="mt-2.5 space-y-1">
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className={subtleClass}>{exportProgress.label}</span>
+                    <span className="font-medium tabular-nums">
+                      {exportProgress.completed}/{exportProgress.total}
+                    </span>
+                  </div>
+                  <progress
+                    value={exportProgress.completed}
+                    max={exportProgress.total}
+                    aria-label="Export pack progress"
+                    className="export-progress-bar w-full"
+                  />
+                </div>
+              )}
+            </div>
+
             {/* Extra Export Actions: JSON Config, 3D PNG Snapshot, Native Share */}
-            <div className="flex flex-wrap items-center gap-2 pt-1">
+            <div className="flex flex-wrap items-center gap-2 pt-0.5">
               <button
                 type="button"
                 onClick={handleCopyJson}
@@ -431,12 +527,12 @@ export function ShareConfigModal({
               >
                 {copiedKind === "json" ? (
                   <>
-                    <Check className="h-3.5 w-3.5 text-emerald-500" />
+                    <Check className="h-3.5 w-3.5 text-emerald-500" aria-hidden="true" />
                     JSON Copied
                   </>
                 ) : (
                   <>
-                    <Code2 className="h-3.5 w-3.5" />
+                    <Code2 className="h-3.5 w-3.5" aria-hidden="true" />
                     Copy JSON Config
                   </>
                 )}
@@ -447,7 +543,7 @@ export function ShareConfigModal({
                 onClick={handleDownloadSnapshot}
                 className={`inline-flex cursor-pointer items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-medium transition-all ${secondaryBtnClass}`}
               >
-                <Download className="h-3.5 w-3.5" />
+                <Download className="h-3.5 w-3.5" aria-hidden="true" />
                 Save 3D PNG
               </button>
 
@@ -457,7 +553,7 @@ export function ShareConfigModal({
                   onClick={handleNativeShare}
                   className={`inline-flex cursor-pointer items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-medium transition-all ${secondaryBtnClass}`}
                 >
-                  <Share2 className="h-3.5 w-3.5" />
+                  <Share2 className="h-3.5 w-3.5" aria-hidden="true" />
                   Share…
                 </button>
               )}

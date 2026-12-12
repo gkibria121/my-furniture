@@ -6,6 +6,7 @@ import {
   Camera,
   Check,
   ChevronDown,
+  FileArchive,
   FlipHorizontal2,
   Lightbulb,
   Link2,
@@ -63,6 +64,13 @@ import {
   type FurnitureViewportHandle,
 } from "@/components/FurnitureViewport";
 import { ShareConfigModal } from "@/components/ShareConfigModal";
+import {
+  buildFurniturePdfBlob,
+  buildFurniturePdfBytes,
+  buildFurnitureZipBlob,
+  triggerBlobDownload,
+  type ExportBundleProgress,
+} from "@/lib/furniture/exportBundle";
 
 function SofaSilhouetteIcon({ className }: { className?: string }) {
   return (
@@ -197,6 +205,12 @@ export function FurnitureStudio() {
 
   const [shareModalOpen, setShareModalOpen] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [exportingKind, setExportingKind] = useState<"zip" | "pdf" | null>(
+    null
+  );
+  const [exportProgress, setExportProgress] =
+    useState<ExportBundleProgress | null>(null);
+  const exportLockRef = useRef(false);
 
   const activeSpec = FURNITURE_CATALOG[selectedId];
   const activeConfig = configs[selectedId];
@@ -382,6 +396,101 @@ export function FurnitureStudio() {
   const handleCaptureSnapshot = useCallback(() => {
     return viewportRef.current?.captureSnapshotDataUrl() ?? null;
   }, []);
+
+  const runMultiViewExport = useCallback(
+    async (kind: "zip" | "pdf") => {
+      if (exportLockRef.current) return;
+      const viewport = viewportRef.current;
+      if (!viewport) {
+        showToast("3D studio is still loading");
+        return;
+      }
+
+      exportLockRef.current = true;
+      setExportingKind(kind);
+      const extraSteps = kind === "zip" ? 2 : 1;
+      setExportProgress({
+        completed: 0,
+        total: 7 + extraSteps,
+        label: "Preparing priority views…",
+      });
+
+      try {
+        const exactPose = viewport.getCameraPose() ?? liveCameraPose;
+        const exportState: ShareableStudioState = {
+          ...currentShareState,
+          cameraPose: exactPose,
+        };
+
+        const views = await viewport.captureAllViewImages({
+          includeCurrentView: true,
+          onProgress: (done, totalViews, viewLabel) => {
+            setExportProgress({
+              completed: done,
+              total: totalViews + extraSteps,
+              label: `Rendered ${viewLabel}`,
+            });
+          },
+        });
+
+        const totalSteps = views.length + extraSteps;
+        setExportProgress({
+          completed: views.length,
+          total: totalSteps,
+          label: "Generating specification PDF…",
+        });
+        const pdfBytes = await buildFurniturePdfBytes(exportState, views);
+
+        if (kind === "zip") {
+          setExportProgress({
+            completed: views.length + 1,
+            total: totalSteps,
+            label: "Packaging ZIP archive…",
+          });
+          const { blob, filename } = await buildFurnitureZipBlob(
+            exportState,
+            views,
+            pdfBytes
+          );
+          setExportProgress({
+            completed: totalSteps,
+            total: totalSteps,
+            label: "Download ready",
+          });
+          triggerBlobDownload(blob, filename);
+          showToast(`Exported ZIP (${views.length} views + PDF)`);
+        } else {
+          const { blob, filename } = buildFurniturePdfBlob(
+            exportState,
+            pdfBytes
+          );
+          setExportProgress({
+            completed: totalSteps,
+            total: totalSteps,
+            label: "Download ready",
+          });
+          triggerBlobDownload(blob, filename);
+          showToast(`Exported PDF sheet (${views.length} views)`);
+        }
+      } catch (err) {
+        console.error("Failed to export multi-view bundle:", err);
+        showToast("Export failed — please try again");
+      } finally {
+        exportLockRef.current = false;
+        setExportingKind(null);
+        setExportProgress(null);
+      }
+    },
+    [currentShareState, liveCameraPose, showToast]
+  );
+
+  const handleExportZip = useCallback(async () => {
+    await runMultiViewExport("zip");
+  }, [runMultiViewExport]);
+
+  const handleExportPdf = useCallback(async () => {
+    await runMultiViewExport("pdf");
+  }, [runMultiViewExport]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -1165,13 +1274,45 @@ export function FurnitureStudio() {
         />
       </div>
 
-      {/* Subtle Floating Toast Feedback */}
-      {toastMessage && (
+      {/* Floating Export Progress Pill (non-modal determinate indicator) */}
+      {exportingKind !== null && exportProgress && !shareModalOpen && (
         <div className="pointer-events-none fixed top-16 left-1/2 z-50 -translate-x-1/2 lg:top-20">
+          <div
+            className={`flex min-w-[230px] flex-col gap-1.5 rounded-2xl border px-4 py-2.5 text-xs font-semibold ${floatingPillClass}`}
+          >
+            <div className="flex items-center justify-between gap-3">
+              <span className="inline-flex items-center gap-2 truncate">
+                <progress
+                  aria-label="Exporting furniture views"
+                  className="export-progress-spinner shrink-0"
+                />
+                <span className="truncate">{exportProgress.label}</span>
+              </span>
+              <span className="shrink-0 text-[11px] opacity-75 tabular-nums">
+                {exportProgress.completed}/{exportProgress.total}
+              </span>
+            </div>
+            <progress
+              value={exportProgress.completed}
+              max={exportProgress.total}
+              aria-label="Multi-view export progress"
+              className="export-progress-bar w-full"
+            />
+          </div>
+        </div>
+      )}
+
+      {/* Subtle Floating Toast Feedback */}
+      {toastMessage && exportingKind === null && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="pointer-events-none fixed top-16 left-1/2 z-50 -translate-x-1/2 lg:top-20"
+        >
           <div
             className={`inline-flex items-center gap-2 rounded-full border px-4 py-2 text-xs font-semibold whitespace-nowrap ${floatingPillClass}`}
           >
-            <Check className="h-3.5 w-3.5 text-emerald-500" />
+            <Check className="h-3.5 w-3.5 text-emerald-500" aria-hidden="true" />
             <span>{toastMessage}</span>
           </div>
         </div>
@@ -1364,11 +1505,41 @@ export function FurnitureStudio() {
 
             <button
               type="button"
+              onClick={() => {
+                void handleExportZip();
+              }}
+              aria-disabled={exportingKind !== null}
+              aria-busy={exportingKind === "zip"}
+              aria-label={
+                exportingKind === "zip"
+                  ? "Exporting ZIP with all view images and PDF"
+                  : "Export ZIP with all view images and PDF"
+              }
+              title="Export ZIP with Front, Back, Sides, all views & PDF spec sheet"
+              className={`flex cursor-pointer items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-semibold transition-all ${
+                exportingKind === "zip" ? pillActiveClass : pillIdleClass
+              } ${exportingKind !== null ? "opacity-80" : ""}`}
+            >
+              {exportingKind === "zip" ? (
+                <progress
+                  aria-label="Exporting ZIP archive"
+                  className="export-progress-spinner shrink-0"
+                />
+              ) : (
+                <FileArchive className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              )}
+              <span className="hidden sm:inline">
+                {exportingKind === "zip" ? "Exporting…" : "Export ZIP"}
+              </span>
+            </button>
+
+            <button
+              type="button"
               onClick={handleOpenShareModal}
               title="Share link, JSON config, or 3D snapshot"
               className={`flex cursor-pointer items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-semibold transition-all ${pillActiveClass}`}
             >
-              <Share2 className="h-3.5 w-3.5" />
+              <Share2 className="h-3.5 w-3.5" aria-hidden="true" />
               <span className="hidden sm:inline">Share</span>
             </button>
 
@@ -1547,6 +1718,10 @@ export function FurnitureStudio() {
         onClose={() => setShareModalOpen(false)}
         onImportState={handleImportState}
         onCaptureSnapshot={handleCaptureSnapshot}
+        onExportZip={handleExportZip}
+        onExportPdf={handleExportPdf}
+        exportingKind={exportingKind}
+        exportProgress={exportProgress}
       />
     </main>
   );

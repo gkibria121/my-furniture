@@ -15,6 +15,10 @@ import {
   getVariantSpec,
 } from "@/lib/furniture/catalog";
 import type { CameraPose } from "@/lib/furniture/shareConfig";
+import type {
+  CaptureAllViewsOptions,
+  CapturedViewImage,
+} from "@/lib/furniture/exportBundle";
 import { buildFurnitureModel } from "@/lib/three/models";
 import { buildDimensionsOverlay } from "@/lib/three/dimensions";
 import { disposeObject3D } from "@/lib/three/dispose";
@@ -115,6 +119,9 @@ function scaleColorLuminance(hex: string, factor: number): THREE.Color {
 export interface FurnitureViewportHandle {
   getCameraPose: () => CameraPose | null;
   captureSnapshotDataUrl: () => string | null;
+  captureAllViewImages: (
+    options?: CaptureAllViewsOptions
+  ) => Promise<CapturedViewImage[]>;
 }
 
 export interface FurnitureViewportProps {
@@ -193,6 +200,95 @@ function readCameraPose(handles: SceneHandles): CameraPose {
   };
 }
 
+interface ExportShotPlan {
+  id: string;
+  filename: string;
+  label: string;
+  subtitle: string;
+  priority: boolean;
+  position: THREE.Vector3;
+  target: THREE.Vector3;
+  fov: number;
+  boostBackFill?: boolean;
+}
+
+const EXPORT_IMAGE_WIDTH = 1600;
+const EXPORT_IMAGE_HEIGHT = 1066; // Crisp 3:2 studio frame
+
+function computeFittedCameraPosition(
+  box: THREE.Box3,
+  direction: THREE.Vector3,
+  fovDeg: number,
+  aspect: number,
+  padding = 1.16,
+  upHint = new THREE.Vector3(0, 1, 0)
+): { position: THREE.Vector3; target: THREE.Vector3; distance: number } {
+  const center = box.getCenter(new THREE.Vector3());
+  const dir = direction.clone().normalize();
+
+  const right = new THREE.Vector3().crossVectors(upHint, dir);
+  if (right.lengthSq() < 1e-6) {
+    right.set(1, 0, 0);
+  } else {
+    right.normalize();
+  }
+  const camUp = new THREE.Vector3().crossVectors(dir, right).normalize();
+
+  const vFov = THREE.MathUtils.degToRad(fovDeg);
+  const tanHalfV = Math.tan(vFov * 0.5);
+  const tanHalfH = tanHalfV * aspect;
+
+  const { min, max } = box;
+  const corners = [
+    new THREE.Vector3(min.x, min.y, min.z),
+    new THREE.Vector3(min.x, min.y, max.z),
+    new THREE.Vector3(min.x, max.y, min.z),
+    new THREE.Vector3(min.x, max.y, max.z),
+    new THREE.Vector3(max.x, min.y, min.z),
+    new THREE.Vector3(max.x, min.y, max.z),
+    new THREE.Vector3(max.x, max.y, min.z),
+    new THREE.Vector3(max.x, max.y, max.z),
+  ];
+
+  let dist = 1.6;
+  const rel = new THREE.Vector3();
+  for (const corner of corners) {
+    rel.subVectors(corner, center);
+    const rx = Math.abs(rel.dot(right));
+    const ry = Math.abs(rel.dot(camUp));
+    const rz = rel.dot(dir);
+
+    const neededH = rz + (rx * padding) / tanHalfH;
+    const neededV = rz + (ry * padding) / tanHalfV;
+    dist = Math.max(dist, neededH, neededV);
+  }
+
+  return {
+    position: center.clone().addScaledVector(dir, dist),
+    target: center,
+    distance: dist,
+  };
+}
+
+function canvasToPngBytes(canvas: HTMLCanvasElement): Promise<Uint8Array> {
+  return new Promise((resolve, reject) => {
+    canvas.toBlob(async (blob) => {
+      if (!blob) {
+        reject(new Error("Could not encode PNG snapshot from 3D canvas."));
+        return;
+      }
+      try {
+        const buffer = await blob.arrayBuffer();
+        resolve(new Uint8Array(buffer));
+      } catch (err) {
+        reject(
+          new Error("Could not read encoded PNG bytes.", { cause: err })
+        );
+      }
+    }, "image/png");
+  });
+}
+
 export function FurnitureViewport({
   viewportRef,
   furnitureId,
@@ -226,12 +322,17 @@ export function FurnitureViewport({
   const [webglError, setWebglError] = useState<string | null>(null);
 
   const variantSpec = getVariantSpec(furnitureId, config.variantId);
+  const latestSceneMetaRef = useRef({ furnitureId, config, variantSpec });
+
+  useEffect(() => {
+    latestSceneMetaRef.current = { furnitureId, config, variantSpec };
+  }, [furnitureId, config, variantSpec]);
 
   useEffect(() => {
     onCameraPoseChangeRef.current = onCameraPoseChange;
   }, [onCameraPoseChange]);
 
-  // Expose imperative helpers so Share modal can grab exact live camera pose & PNG snapshot
+  // Expose imperative helpers so Share/Export actions can grab exact camera pose, PNG snapshot, or full multi-view pack
   useImperativeHandle(
     viewportRef,
     () => ({
@@ -248,6 +349,333 @@ export function FurnitureViewport({
         } catch {
           return null;
         }
+      },
+      captureAllViewImages: async (options) => {
+        const h = handlesRef.current;
+        if (!h) {
+          throw new Error("3D viewport is not initialized yet.");
+        }
+
+        const {
+          furnitureId: activeFurnitureId,
+          config: activeConfig,
+          variantSpec: activeVariant,
+        } = latestSceneMetaRef.current;
+
+        const exportW = EXPORT_IMAGE_WIDTH;
+        const exportH = EXPORT_IMAGE_HEIGHT;
+        const exportAspect = exportW / exportH;
+
+        const scratchCanvas = document.createElement("canvas");
+        scratchCanvas.width = exportW;
+        scratchCanvas.height = exportH;
+        const ctx2d = scratchCanvas.getContext("2d");
+        if (!ctx2d) {
+          throw new Error("2D canvas context unavailable for export.");
+        }
+
+        // Save resting model transform in case a reveal animation is mid-flight
+        const prevScale = h.modelSlot.scale.clone();
+        const prevPosY = h.modelSlot.position.y;
+        h.modelSlot.scale.setScalar(1);
+        h.modelSlot.position.y = 0;
+        h.scene.updateMatrixWorld(true);
+
+        const box = new THREE.Box3().setFromObject(h.modelSlot);
+        if (h.dimsSlot.children.length > 0) {
+          box.expandByObject(h.dimsSlot);
+        }
+        if (box.isEmpty()) {
+          box.set(new THREE.Vector3(-1.5, 0, -1), new THREE.Vector3(1.5, 1, 1));
+        }
+
+        const flipCamX =
+          activeVariant.supportsChaiseSide && activeConfig.chaiseSide === "right"
+            ? -1
+            : 1;
+
+        const leftSubtitle = activeVariant.supportsChaiseSide
+          ? activeConfig.chaiseSide === "left"
+            ? "Chaise & Waterfall Side Profile"
+            : "Open Armrest Side Profile"
+          : "Left Profile Elevation";
+
+        const rightSubtitle = activeVariant.supportsChaiseSide
+          ? activeConfig.chaiseSide === "right"
+            ? "Chaise & Waterfall Side Profile"
+            : "Open Armrest Side Profile"
+          : "Right Profile Elevation";
+
+        // Priority views first: Front, Back, Left Side, Right Side
+        const frontFit = computeFittedCameraPosition(
+          box,
+          new THREE.Vector3(0, 0.17, 1),
+          32,
+          exportAspect,
+          1.15
+        );
+        const backFit = computeFittedCameraPosition(
+          box,
+          new THREE.Vector3(0, 0.17, -1),
+          32,
+          exportAspect,
+          1.15
+        );
+        const leftFit = computeFittedCameraPosition(
+          box,
+          new THREE.Vector3(-1, 0.16, 0),
+          32,
+          exportAspect,
+          1.16
+        );
+        const rightFit = computeFittedCameraPosition(
+          box,
+          new THREE.Vector3(1, 0.16, 0),
+          32,
+          exportAspect,
+          1.16
+        );
+
+        // Additional studio angles: 3/4 Hero, Top Plan, Detail
+        const heroPreset =
+          activeVariant.cameraPresets.find((p) => p.id === "hero") ??
+          activeVariant.cameraPresets[0];
+        const heroDir = new THREE.Vector3(
+          (heroPreset.position[0] - heroPreset.target[0]) * flipCamX,
+          heroPreset.position[1] - heroPreset.target[1],
+          heroPreset.position[2] - heroPreset.target[2]
+        );
+        const heroFit = computeFittedCameraPosition(
+          box,
+          heroDir.lengthSq() > 1e-4 ? heroDir : new THREE.Vector3(-1, 0.65, 1.15),
+          34,
+          exportAspect,
+          1.15
+        );
+
+        const topFit = computeFittedCameraPosition(
+          box,
+          new THREE.Vector3(0, 1, 0.12),
+          32,
+          exportAspect,
+          1.15
+        );
+
+        const detailPreset =
+          activeVariant.cameraPresets.find((p) => p.id === "detail") ??
+          activeVariant.cameraPresets[activeVariant.cameraPresets.length - 1];
+        const resolvedDims = getResolvedDimensionsCm(
+          activeFurnitureId,
+          activeConfig
+        );
+        const widthRatio =
+          activeVariant.dimensionsCm.width > 0
+            ? resolvedDims.width / activeVariant.dimensionsCm.width
+            : 1;
+        const detailPos = new THREE.Vector3(
+          detailPreset.position[0] * flipCamX * widthRatio,
+          detailPreset.position[1],
+          detailPreset.position[2]
+        );
+        const detailTarget = new THREE.Vector3(
+          detailPreset.target[0] * flipCamX * widthRatio,
+          detailPreset.target[1],
+          detailPreset.target[2]
+        );
+        const detailLabel =
+          detailPreset.label === "Detail"
+            ? "Detail View"
+            : `${detailPreset.label} Detail`;
+
+        const shots: ExportShotPlan[] = [
+          {
+            id: "front",
+            filename: "01-front-view.png",
+            label: "Front View",
+            subtitle: "Primary Front Elevation",
+            priority: true,
+            position: frontFit.position,
+            target: frontFit.target,
+            fov: 32,
+          },
+          {
+            id: "back",
+            filename: "02-back-view.png",
+            label: "Back View",
+            subtitle: "Primary Rear Elevation",
+            priority: true,
+            position: backFit.position,
+            target: backFit.target,
+            fov: 32,
+            boostBackFill: true,
+          },
+          {
+            id: "left-side",
+            filename: "03-left-side-view.png",
+            label: "Left Side View",
+            subtitle: leftSubtitle,
+            priority: true,
+            position: leftFit.position,
+            target: leftFit.target,
+            fov: 32,
+          },
+          {
+            id: "right-side",
+            filename: "04-right-side-view.png",
+            label: "Right Side View",
+            subtitle: rightSubtitle,
+            priority: true,
+            position: rightFit.position,
+            target: rightFit.target,
+            fov: 32,
+          },
+          {
+            id: "three-quarter",
+            filename: "05-three-quarter-view.png",
+            label: "3/4 Perspective",
+            subtitle: "Signature Studio Angle",
+            priority: false,
+            position: heroFit.position,
+            target: heroFit.target,
+            fov: 34,
+          },
+          {
+            id: "top",
+            filename: "06-top-view.png",
+            label: "Top Plan View",
+            subtitle: "Overhead Layout Plan",
+            priority: false,
+            position: topFit.position,
+            target: topFit.target,
+            fov: 32,
+          },
+          {
+            id: "detail",
+            filename: "07-detail-view.png",
+            label: detailLabel,
+            subtitle: "Craftsmanship Close-Up",
+            priority: false,
+            position: detailPos,
+            target: detailTarget,
+            fov: 36,
+          },
+        ];
+
+        // Optionally include the user's current orbited angle if distinct from all planned views
+        if (options?.includeCurrentView !== false) {
+          const curPos = h.camera.position.clone();
+          const curTarget = h.controls.target.clone();
+          const heroPresetPos = new THREE.Vector3(
+            heroPreset.position[0] * flipCamX,
+            heroPreset.position[1],
+            heroPreset.position[2]
+          );
+          const isDuplicateOfPlanned =
+            curPos.distanceTo(heroPresetPos) < 0.35 ||
+            shots.some((s) => curPos.distanceTo(s.position) < 0.35);
+          if (!isDuplicateOfPlanned) {
+            shots.push({
+              id: "current",
+              filename: "08-current-view.png",
+              label: "Current Angle",
+              subtitle: "Active Viewport Camera",
+              priority: false,
+              position: curPos,
+              target: curTarget,
+              fov: 36,
+            });
+          }
+        }
+
+        // Restore modelSlot transform right after bounding box calculation (we temporarily snap during each render)
+        h.modelSlot.scale.copy(prevScale);
+        h.modelSlot.position.y = prevPosY;
+
+        const exportCamera = new THREE.PerspectiveCamera(
+          32,
+          exportAspect,
+          0.1,
+          80
+        );
+        const boxSize = box.getSize(new THREE.Vector3());
+        const maxDim = Math.max(boxSize.x, boxSize.y, boxSize.z);
+        const results: CapturedViewImage[] = [];
+
+        for (let i = 0; i < shots.length; i++) {
+          const shot = shots[i];
+          const prevPixelRatio = h.renderer.getPixelRatio();
+          const prevW = h.viewportSize.w;
+          const prevH = h.viewportSize.h;
+          const prevRimIntensity = h.rimLight.intensity;
+          const prevFogNear =
+            h.scene.fog instanceof THREE.Fog ? h.scene.fog.near : null;
+          const prevFogFar =
+            h.scene.fog instanceof THREE.Fog ? h.scene.fog.far : null;
+          const snapScale = h.modelSlot.scale.clone();
+          const snapPosY = h.modelSlot.position.y;
+
+          let jpegDataUrl = "";
+          try {
+            h.modelSlot.scale.setScalar(1);
+            h.modelSlot.position.y = 0;
+
+            if (shot.boostBackFill) {
+              h.rimLight.intensity = Math.max(
+                prevRimIntensity,
+                h.keyLight.intensity * 0.62
+              );
+            }
+
+            if (h.scene.fog instanceof THREE.Fog && prevFogNear !== null && prevFogFar !== null) {
+              const dist = shot.position.distanceTo(shot.target);
+              h.scene.fog.near = Math.max(prevFogNear, dist + maxDim * 1.4);
+              h.scene.fog.far = Math.max(prevFogFar, dist + maxDim * 5);
+            }
+
+            exportCamera.fov = shot.fov;
+            exportCamera.aspect = exportAspect;
+            exportCamera.position.copy(shot.position);
+            exportCamera.lookAt(shot.target);
+            exportCamera.updateProjectionMatrix();
+            exportCamera.updateMatrixWorld(true);
+
+            h.renderer.setPixelRatio(1);
+            h.renderer.setSize(exportW, exportH, false);
+            h.renderer.render(h.scene, exportCamera);
+
+            ctx2d.clearRect(0, 0, exportW, exportH);
+            ctx2d.drawImage(h.renderer.domElement, 0, 0, exportW, exportH);
+            jpegDataUrl = scratchCanvas.toDataURL("image/jpeg", 0.92);
+          } finally {
+            h.modelSlot.scale.copy(snapScale);
+            h.modelSlot.position.y = snapPosY;
+            h.rimLight.intensity = prevRimIntensity;
+            if (h.scene.fog instanceof THREE.Fog && prevFogNear !== null && prevFogFar !== null) {
+              h.scene.fog.near = prevFogNear;
+              h.scene.fog.far = prevFogFar;
+            }
+            h.renderer.setPixelRatio(prevPixelRatio);
+            h.renderer.setSize(prevW, prevH, false);
+            h.renderer.render(h.scene, h.camera);
+          }
+
+          const pngBytes = await canvasToPngBytes(scratchCanvas);
+          results.push({
+            id: shot.id,
+            filename: shot.filename,
+            label: shot.label,
+            subtitle: shot.subtitle,
+            priority: shot.priority,
+            width: exportW,
+            height: exportH,
+            pngBytes,
+            jpegDataUrl,
+          });
+
+          options?.onProgress?.(i + 1, shots.length, shot.label);
+        }
+
+        return results;
       },
     }),
     []
